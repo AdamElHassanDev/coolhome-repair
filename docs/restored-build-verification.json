@@ -1,0 +1,15 @@
+{
+  "source": "research/apks/V1.2.5/com.philipsch.androidpr.apk",
+  "output": "deliverables/coolhome-restored.apk",
+  "dexUnchanged": {
+    "classes.dex": true,
+    "classes2.dex": true,
+    "classes3.dex": true,
+    "classes4.dex": true,
+    "classes5.dex": true,
+    "classes6.dex": true
+  },
+  "newPackage": "net.coolhome.restored",
+  "nativeLibraries": 23,
+  "outputSha256": "5e6f50490c5ecd2d922228563994ecf10d0f5feaa3e9950799a7873bcf33878b"
+}
