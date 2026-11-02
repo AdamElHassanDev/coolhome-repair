@@ -1,0 +1,26 @@
+# Build output
+.gradle/
+.kotlin/
+**/build/
+*.apk
+local.properties
+.idea/
+*.iml
+
+# Signing keys
+*.keystore
+*.jks
+*.p12
+
+# Vendor client config, extracted locally from the official APK (see README)
+/app/src/main/assets/quec-auth.properties
+
+# Research material: vendor APKs, decompiled code, account snapshots, backups
+research/
+tmp/
+output/
+deliverables/
+tools/jadx*
+tools/apktool*
+tools/java-format.jar
+tools/jdk-info.json
