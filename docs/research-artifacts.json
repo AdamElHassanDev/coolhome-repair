@@ -1,0 +1,17 @@
+[
+  {
+    "path": "research/apks/V1.2.0.xapk",
+    "sha256": "7d59478f596e2a365392cc0bdca6440b663cc7d1f4cc415eabdf5949991e7d88",
+    "bytes": 51551939
+  },
+  {
+    "path": "research/apks/V1.2.5.xapk",
+    "sha256": "5e70910e2d8466a3395b684a7f65b4d3bd6baed5d62ce41b7e1cc523bb6eacc4",
+    "bytes": 75697193
+  },
+  {
+    "path": "research/apks/V1.2.4.xapk",
+    "sha256": "86ccdf19509f8aa5cb361ec7350dc11ff3f70cf4ea5920477f64fc40b6096426",
+    "bytes": 74098407
+  }
+]
