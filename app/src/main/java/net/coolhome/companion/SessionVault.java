@@ -1,0 +1,150 @@
+package net.coolhome.companion;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.util.Arrays;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+/**
+ * Stores only an authenticated access token, encrypted with an app-private Android Keystore key.
+ * Passwords and refresh tokens never enter this class. Invalid ciphertext or keys fail closed.
+ */
+public final class SessionVault {
+  private static final String PROVIDER = "AndroidKeyStore", TRANSFORMATION = "AES/GCM/NoPadding";
+  private static final String ENTRY = "encrypted_access_token";
+  private final SharedPreferences preferences;
+  private final String alias;
+  private final byte[] associatedData;
+
+  public SessionVault(Context context) {
+    this(context, "account");
+  }
+
+  /**
+   * Isolated namespace for deterministic instrumentation; never test against the real account
+   * vault.
+   */
+  SessionVault(Context context, String namespace) {
+    if (context == null || namespace == null || !namespace.matches("[a-zA-Z0-9_-]{1,64}"))
+      throw new IllegalArgumentException("Invalid session storage context");
+    Context app = context.getApplicationContext();
+    if (app == null) app = context;
+    preferences = app.getSharedPreferences("coolhome_session_" + namespace, Context.MODE_PRIVATE);
+    alias = app.getPackageName() + ".session." + namespace + ".aes.v1";
+    associatedData =
+        ("coolhome-session-v1:" + app.getPackageName() + ":" + namespace)
+            .getBytes(StandardCharsets.UTF_8);
+  }
+
+  static void validateToken(String token) {
+    if (token == null
+        || token.trim().isEmpty()
+        || token.length() > 16384
+        || token.indexOf('\r') >= 0
+        || token.indexOf('\n') >= 0)
+      throw new IllegalArgumentException("Missing or invalid account session");
+  }
+
+  public synchronized void save(String token) throws IOException {
+    validateToken(token);
+    byte[] plain = token.getBytes(StandardCharsets.UTF_8);
+    try {
+      Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+      cipher.init(Cipher.ENCRYPT_MODE, key(true));
+      cipher.updateAAD(associatedData);
+      byte[] encrypted = cipher.doFinal(plain);
+      byte[] iv = cipher.getIV();
+      if (iv == null || iv.length != 12)
+        throw new GeneralSecurityException("Invalid session nonce");
+      String blob =
+          "v1."
+              + Base64.encodeToString(iv, Base64.NO_WRAP)
+              + "."
+              + Base64.encodeToString(encrypted, Base64.NO_WRAP);
+      if (!preferences.edit().putString(ENTRY, blob).commit()) {
+        clear();
+        throw new IOException("Secure account session could not be saved");
+      }
+    } catch (GeneralSecurityException | RuntimeException e) {
+      clear();
+      throw new IOException("Secure account session could not be saved", e);
+    } finally {
+      Arrays.fill(plain, (byte) 0);
+    }
+  }
+
+  /** No token is returned unless integrity, app binding and token validation all succeed. */
+  public synchronized String load() {
+    byte[] plain = null;
+    try {
+      String blob = preferences.getString(ENTRY, null);
+      if (blob == null) return null;
+      if (blob.length() > 90000) throw new GeneralSecurityException("Invalid encrypted session");
+      String[] parts = blob.split("\\.", -1);
+      if (parts.length != 3 || !parts[0].equals("v1"))
+        throw new GeneralSecurityException("Invalid encrypted session");
+      byte[] iv = Base64.decode(parts[1], Base64.NO_WRAP),
+          encrypted = Base64.decode(parts[2], Base64.NO_WRAP);
+      if (iv.length != 12 || encrypted.length < 16 || encrypted.length > 65552)
+        throw new GeneralSecurityException("Invalid encrypted session");
+      SecretKey secret = key(false);
+      if (secret == null) throw new GeneralSecurityException("Session key unavailable");
+      Cipher cipher = Cipher.getInstance(TRANSFORMATION);
+      cipher.init(Cipher.DECRYPT_MODE, secret, new GCMParameterSpec(128, iv));
+      cipher.updateAAD(associatedData);
+      plain = cipher.doFinal(encrypted);
+      String token = new String(plain, StandardCharsets.UTF_8);
+      validateToken(token);
+      return token;
+    } catch (GeneralSecurityException | IOException | RuntimeException e) {
+      clear();
+      return null;
+    } finally {
+      if (plain != null) Arrays.fill(plain, (byte) 0);
+    }
+  }
+
+  /** Sign-out also removes the encryption key, invalidating any old ciphertext left on disk. */
+  public synchronized void clear() {
+    preferences.edit().remove(ENTRY).commit();
+    try {
+      KeyStore ks = KeyStore.getInstance(PROVIDER);
+      ks.load(null);
+      if (ks.containsAlias(alias)) ks.deleteEntry(alias);
+    } catch (GeneralSecurityException | IOException | RuntimeException ignored) {
+      /* No token or exception details are logged. */
+    }
+  }
+
+  private SecretKey key(boolean create) throws GeneralSecurityException, IOException {
+    KeyStore ks = KeyStore.getInstance(PROVIDER);
+    ks.load(null);
+    if (ks.containsAlias(alias)) {
+      KeyStore.Entry entry = ks.getEntry(alias, null);
+      if (!(entry instanceof KeyStore.SecretKeyEntry))
+        throw new GeneralSecurityException("Invalid session key");
+      return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
+    }
+    if (!create) return null;
+    KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER);
+    generator.init(
+        new KeyGenParameterSpec.Builder(
+                alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .setKeySize(256)
+            .build());
+    return generator.generateKey();
+  }
+}
