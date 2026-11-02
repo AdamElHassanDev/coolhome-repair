@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' }
+android {
+ namespace 'net.coolhome.companion'
+ compileSdk 36
+ useLibrary 'android.test.runner'
+ useLibrary 'android.test.base'
+ defaultConfig { applicationId 'net.coolhome.companion'; minSdk 26; targetSdk 36; versionCode 4; versionName '0.4.0-personal'; testInstrumentationRunner 'android.test.InstrumentationTestRunner' }
+ sourceSets.main.java.srcDirs += '../core/src/main/java'
+ compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+}
+
+dependencies { implementation "com.squareup.okhttp3:okhttp:4.12.0" }
