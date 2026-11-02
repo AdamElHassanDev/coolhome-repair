@@ -1,0 +1,11 @@
+# Restart-safe account sessions
+
+`SessionVault` now persists the genuine authenticated access token using Android Keystore AES-256/GCM with a new random nonce for each write. The key is app-private and is never exported. The encrypted preference blob includes a format version, nonce and authenticated ciphertext. Associated data binds it to this application and vault namespace. Ordinary preferences contain no plaintext token, password or refresh token.
+
+`SessionHolder.init(applicationContext)` loads and validates the encrypted access token when the launcher starts. `SessionHolder.set(token)` is called only after normal account authentication succeeds; it saves encryption successfully before making the session available to the UI. A persistence failure is shown as an inline sign-in error and leaves no usable local session. Invalidated/missing keys, corrupted ciphertext, malformed storage and invalid decrypted tokens are cleared and return to sign-in. The login UI still erases password buffers and never stores a password.
+
+`SessionHolder.clear()` performs explicit sign-out: it clears the process cache, removes the encrypted preference value and deletes the Keystore entry so old ciphertext cannot be decrypted. Ordinary Activity destruction must close its network clients without calling account sign-out. The account vault is independent of manual read-only tokens entered in the diagnostic interface.
+
+App data backup is disabled in the application manifest. A Keystore key does not survive app uninstall or an incompatible signing/storage identity; encryption is not a way to transfer the official application's private session. Access-token expiry still requires normal reauthentication; a refresh-token workflow is not implemented.
+
+Eight instrumentation tests exercise encryption/decryption across vault recreation, absence of plaintext/password preferences, random-nonce encryption, corrupt authenticated ciphertext, deleted keys, explicit sign-out, malformed storage and invalid token input. All use a separate `instrumentation_vault_only` preference namespace and key alias, so they cannot overwrite or delete the real user's session. The tests were compiled successfully; on-device execution is reported separately after the root agent coordinates installation.
