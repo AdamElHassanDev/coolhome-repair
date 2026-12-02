@@ -1,12 +1,56 @@
-plugins { id 'com.android.application' }
-android {
- namespace 'net.coolhome.companion'
- compileSdk 36
- useLibrary 'android.test.runner'
- useLibrary 'android.test.base'
- defaultConfig { applicationId 'net.coolhome.companion'; minSdk 26; targetSdk 36; versionCode 4; versionName '0.4.0-personal'; testInstrumentationRunner 'android.test.InstrumentationTestRunner' }
- sourceSets.main.java.srcDirs += '../core/src/main/java'
- compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+plugins {
+  id 'com.android.application'
+  id 'org.jetbrains.kotlin.android'
+  id 'org.jetbrains.kotlin.plugin.compose'
 }
 
-dependencies { implementation "com.squareup.okhttp3:okhttp:4.12.0" }
+android {
+  namespace 'net.coolhome.companion'
+  compileSdk 36
+  useLibrary 'android.test.runner'
+  useLibrary 'android.test.base'
+  defaultConfig {
+    applicationId 'net.coolhome.companion'
+    minSdk 26
+    targetSdk 36
+    versionCode 5
+    versionName '0.5.0-personal'
+    testInstrumentationRunner 'android.test.InstrumentationTestRunner'
+  }
+  sourceSets.main.java.srcDirs += '../core/src/main/java'
+  buildFeatures { compose true; buildConfig true }
+  buildTypes {
+    // Personal build: release is minified for speed but signed with the same local debug key,
+    // so it installs over existing builds and keeps the encrypted session.
+    release {
+      minifyEnabled true
+      shrinkResources false
+      signingConfig signingConfigs.debug
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+    }
+  }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  kotlin { jvmToolchain(21) }
+  kotlinOptions { jvmTarget = '17' }
+  lint { abortOnError false }
+}
+
+dependencies {
+  implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+  implementation platform('androidx.compose:compose-bom:2025.10.01')
+  implementation 'androidx.compose.ui:ui'
+  implementation 'androidx.compose.foundation:foundation'
+  implementation 'androidx.compose.material3:material3'
+  implementation 'androidx.compose.material:material-icons-extended'
+  implementation 'androidx.compose.animation:animation'
+  implementation 'androidx.activity:activity-compose:1.11.0'
+  implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
+  implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4'
+  implementation 'androidx.lifecycle:lifecycle-process:2.9.4'
+  implementation 'androidx.navigation:navigation-compose:2.9.5'
+  implementation 'androidx.core:core-ktx:1.17.0'
+  implementation 'androidx.profileinstaller:profileinstaller:1.4.1'
+  implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+  debugImplementation 'androidx.compose.ui:ui-tooling'
+  implementation 'androidx.compose.ui:ui-tooling-preview'
+}
