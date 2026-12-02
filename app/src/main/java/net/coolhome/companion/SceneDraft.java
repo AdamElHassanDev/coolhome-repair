@@ -67,9 +67,13 @@ public final class SceneDraft {
         icon = source.get("icon");
       metadata.put(device);
     }
-    String sceneName = "Scene · " + rule.optString("name", "Preferred settings");
+    // Use the automation's own name; scenes live in their own list, so no prefix is needed.
+    String sceneName = rule.optString("name", "").trim();
+    if (sceneName.isEmpty()) sceneName = "Preferred settings";
     if (sceneName.length() > 20) {
-      sceneName = sceneName.substring(0, 20);
+      String cut = sceneName.substring(0, 20);
+      int space = cut.lastIndexOf(' ');
+      sceneName = (space >= 8 ? cut.substring(0, space) : cut).trim();
       if (Character.isHighSurrogate(sceneName.charAt(sceneName.length() - 1)))
         sceneName = sceneName.substring(0, sceneName.length() - 1);
     }
