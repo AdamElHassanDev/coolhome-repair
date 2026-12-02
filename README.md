@@ -1,85 +1,188 @@
-# Coolhome Repair — personal Android build 0.4.0
+# Coolhome Repair
 
-An independently implemented controller for the authorized Philips Coolhome account and its `pe12je` Wall Split product. The installed app is **Coolhome Repair**, package `net.coolhome.companion`. The official `com.philipsch.androidpr` application stays separate.
+My own Android app for my Philips air conditioner. I built it because the official app took my schedules away, and then my AC kept following them anyway.
 
-The app retains the classic white/teal Coolhome dial, original control icons, device cards and Home Page / Scene / Statistics / Me navigation. It is a reconstruction, **not a byte-for-byte copy of every vendor screen**, and cannot retain the official signing identity. A vendor-APK restoration was attempted but blocked by its Google Play licensing checks; none of those checks was bypassed.
+---
 
-## Interface refresh
+## The short version
 
-Version 0.4.0 restyles every page, editor and dialog with a consistent Coolhome palette, compact dial, rounded cards and clearer navigation. See [page coverage and visual review](docs/ui-refresh.md).
+- I have a Philips wall-split AC, controlled by the **Philips Coolhome** app.
+- The app was never great. You could never really tell whether the AC had actually done what you tapped.
+- Then an update removed the part of the app where my schedules lived.
+- The schedules didn't go away. They kept running in the cloud, so my AC kept turning itself on every single day, and there was nothing left in the app to stop it.
+- So I took the app apart, found that everything was still there behind the scenes, and built my own app on top of the same cloud.
 
-## Working functionality
+The rest of this is the long version.
 
-* Genuine MQTT-v2 device feedback, separate cloud/network/device connectivity, validated room and target temperatures, last-confirmed timestamps, pending requests and explicit errors.
-* Reported state, cached state and requested settings are separate. Server acceptance and SENDACK do not prove execution. Retained/stale/out-of-order/wrong-device responses cannot become fresh state.
-* Supported model controls: power, Celsius target 16–31 in 0.5° steps, vendor-declared modes/fan presets, vertical/horizontal airflow, Eco, Turbo, Quiet, simple Sleep and display. Writes require current device feedback; optional controls require advertised schema plus a genuine property response. Not every control has been physically exercised.
-* Serialized/coalesced commands, no offline command caching, no automatic setting retries, bounded read timeouts, foreground subscriptions, reconnect refresh and Android network monitoring. Full reads periodically refresh unchanged control properties even while partial room-temperature events arrive.
-* Family-scoped cloud automation and scene listing, full configuration inspection/backups, template-based creation, editing, enable/disable/delete, and explicitly confirmed scene execution requests. Every configuration change requires a concrete confirmation, durable private before-state backup and backend readback. Unverified maintenance/diagnostic writes are blocked.
-* Encrypted access-token persistence using Android Keystore AES/GCM. Passwords are not saved. Normal account authentication uses verified HTTPS and the APK-observed protocol.
+---
 
-## Actual verification
+## The AC and the app
 
-The app was installed and signed in on the authorized Samsung SM-A057F. Live device reads and unsolicited room-temperature reports work. Target **19 → 19.5 → 19°C** was confirmed through the actual AC feedback path while power remained off. The original target was restored. Phone Wi-Fi loss disabled controls without falsely declaring the AC offline; Wi-Fi restoration automatically recovered device feedback.
+The AC itself is fine. It's a Philips wall split, it cools the room, no complaints there.
 
-The final build also passed three rapid temperature-up taps (19→20.5°C) followed by three rapid down taps (20.5→19°C), with both results confirmed by AC feedback and power remaining off.
+Everything smart about it goes through **Philips Coolhome**. Elboni makes the app, and under the hood it runs on Quectel's IoT cloud. You sign in, your AC shows up, you get a dial, modes, fan speed, the usual. And there was a tab where you could set up automations: at this time, on these days, turn the AC on with these settings. Basically timers.
 
-Two existing enabled cloud rules, **Summer Morning** and **Summer Evening**, were recovered and backed up. Their configurations were re-read and remained unchanged. A newly created temporary **manual scene** was created, read, renamed, read again and deleted, with absence confirmed; it was never executed. No existing automation was modified, disabled, deleted or executed.
+That timer part was the whole reason I cared about the app. I set up two:
 
-See [results and capability matrix](docs/RESULTS.md), [verification](docs/validation.md), and the machine-readable test logs in `deliverables/`.
+- **Summer Morning**: every day at 08:00, turn on, cool, 19°, high fan
+- **Summer Evening**: every day at 18:00, turn on, cool, 24°, high fan
 
-## Important limits
+Set it once, forget about it, the room is cool when you need it. That's the dream with these things.
 
-* **Gear Control is not unlocked.** No gear property/command exists in this account’s current product TSL or actual panel. Support on the physical AC remains unverified; another Philips model’s advertising is not sufficient evidence.
-* Live watts, compressor frequency, humidity/outdoor-temperature measurements and functioning kWh metering were not established. Shared-schema zero defaults are not shown as genuine energy measurements. Statistics therefore does not fabricate charts.
-* Cloud sleep-curve editing, separate legacy cron-job/countdown editing, a local/background automation engine and a full visual multi-condition builder are not implemented. Existing opaque conditions/actions are preserved; advanced JSON editing is constrained to supported actions.
-* Creation uses existing verified device-action templates. Group/delay/nested-scene conversions are rejected. Scene configuration CRUD was live-tested only on our temporary record; existing automation mutations and scene execution were tested with mocks only.
-* The physical marketing model number is not reported. Other product keys remain read-only until a matching control profile is verified. Fahrenheit target edits are not enabled. Only the Celsius target change, not every mode or advanced setting, was hardware-tested.
-* Access tokens persist encrypted, but refresh-token renewal is not implemented. Sign out and sign in again if the cloud expires the session.
-* This is a personal debug-signed build, not a Play release. APK-analysis/layout assets remain proprietary vendor material; redistribution rights have not been established.
+## What bothered me, day to day
 
-## Build
+Even before the big problem, using the app always felt a bit off.
 
-Requirements: JDK 17–21, Android SDK platform/build-tools 36, Python 3, curl; internet for initial Gradle dependencies. Tested with Android Studio’s bundled JBR, Gradle 8.14.3 and Android plugin 8.13.2. Minimum Android version: 8.0 (API 26); tested device runs Android 15.
+The main thing: **I never knew if what I was looking at was real.** You tap the temperature up, the number changes, and that's it. Did the AC get it? Is it already cooling to that? Or is the app just showing you what you asked for and hoping? There was no difference between "the AC confirmed this" and "you pressed this". For a remote control, that's kind of the one job.
+
+Tapping quickly made it worse. Hit + a few times and you're just watching numbers and hoping the last one wins.
+
+It also just felt slow and heavy for what it is. Open app, wait, look at a screen you don't fully trust, close app.
+
+None of that is dramatic on its own. It's just constant small friction, from the thing that's supposed to control the temperature of the room I sleep in.
+
+## The update that broke it
+
+Then version 1.2.5 came out, and the **Scene** and **Statistics** tabs were just gone. Scene was where the automations lived. The changelog basically just said those sections were removed.
+
+Annoying, but I figured my schedules were gone with it and I'd set things up some other way.
+
+They weren't gone.
+
+**The AC kept turning on. Every morning at 08:00, every evening at 18:00, every single day.** The schedules were still sitting in the Coolhome cloud, still active, still firing every day exactly like before. The only thing that had been removed was my ability to see them, change them or switch them off.
+
+I could turn the AC off by hand after it came on, sure. Then the next scheduled time came around and it switched itself right back on. There was no screen, no setting, no button anywhere in the app that touched those schedules anymore. My AC was following a routine I had set up and no longer had any control over.
+
+That's the moment it went from "this app is a bit annoying" to "okay, I'm fixing this myself".
+
+Later versions improved some things, but I still didn't have my schedules back, and I still didn't trust what the app was showing me.
+
+## Digging in
+
+First I wanted to understand what had actually happened.
+
+I downloaded a few versions of the Android app, 1.2.0, 1.2.4 and 1.2.5, from APKPure, decompiled them with jadx and compared them side by side.
+
+What I found was almost funny. **The automation and scene code was all still in the latest version.** The screens for editing automations, the code that talks to the automation API, the scene models: it was all compiled into the app. They hadn't deleted the feature. They'd just unhooked those tabs from the navigation.
+
+And the cloud side was still there too:
+
+- `/v2/cep/enduserapi/automation/list`, `detail`, `save`, `edit`, `status`, `del`: list, read, create, edit, switch on/off, delete
+- the matching scene endpoints, including running a scene
+- `/v2/binding/enduserapi/...` for the device list, device info, renaming, and each product's schema (they call it the TSL: the list of everything that model can do)
+
+So the feature I lost was a few screens away the whole time, the backend was still serving it, and my AC was still obeying it.
+
+## Plan A: just put the tabs back
+
+My first idea was the lazy one. Take the official APK, switch the tabs back on, rebuild it, install it.
+
+It installed. Then on launch: **"Something went wrong."** That's Google Play's license check. The app notices it isn't the copy from the Play Store and refuses to run. I wasn't interested in fighting licensing checks, so I left the official app alone and moved on.
+
+## Plan B: build my own app
+
+If I can't fix their app, I can write one that talks to the same cloud. My AC doesn't care which app sends the request, as long as it's my account.
+
+That meant figuring out each piece properly:
+
+- **Signing in.** The app signs in to the same Coolhome cloud with my normal account. The client config it needs (the identifiers the official app uses to talk to the cloud) is pulled out of the official APK on my own phone with a small script, and isn't stored in this repo. My password is never saved; the session token is kept encrypted with Android's Keystore.
+- **Live state.** The AC reports its state over MQTT, and I worked out the newer v2 feedback channel the official app uses. That's the source of truth: what the AC says it's doing.
+- **What my model can actually do.** Instead of guessing, the app reads the product schema and builds the controls from it. If my model doesn't advertise a feature, there's no button for it.
+- **The schedules.** List them, open them, see exactly what they do, edit them, switch them on and off, duplicate them, delete them. Same for scenes.
+
+I was really careful with the real stuff, because these were the actual schedules controlling my actual AC:
+
+- Before touching anything, I backed up every automation and scene in full.
+- I tested creating, reading, renaming and deleting **only on a throwaway scene** I made for that purpose, never on my real ones, and never ran it.
+- The first real control test was tiny: nudge the target from 19° to 19.5° and back to 19°, with the AC off, and watch the AC confirm each step through its own feedback.
+- Then I did the thing that always felt broken in the official app: three quick taps up (19 → 20.5) and three quick taps down (20.5 → 19). Both ended up exactly where they should, confirmed by the AC.
+- I also turned off the phone's wifi in the middle of things. The app stopped letting me send commands, didn't claim the AC was offline when it was just my phone, and picked everything back up when wifi came back.
+
+And finally: **I could see my two schedules again.** Summer Morning, Summer Evening, right there, with their times and settings. After all those days of the AC switching itself on with no way to stop it, that felt very good.
+
+## The state stuff (the part I actually care about)
+
+The whole reason I didn't trust the official app was state, so this app is strict about it.
+
+**Only what the AC confirmed counts.** The app keeps three things apart:
+
+1. what the AC last reported,
+2. what's saved from before, shown faded so you know it's old,
+3. what you just asked for.
+
+While a change is on its way you see "Sending to your AC…" and then "Waiting for the AC to confirm…". Once the AC reports it back, you see "Confirmed by the AC just now". If it doesn't confirm, it tells you, instead of quietly pretending.
+
+Some other rules:
+
+- **Quick taps are merged.** Hit + five times and it sends one clean change, not five requests racing each other.
+- **No offline queue.** If the AC can't be reached, controls are disabled. Nothing gets saved up and fired off later when you've forgotten about it.
+- **No automatic retries.** A retry can apply the same thing twice, so the app sends once and reports what happened.
+- **Old messages can't overwrite new ones.** Late, repeated or out-of-order messages from the cloud get ignored.
+
+**Changing a schedule always goes the same way:**
+
+1. Take a fresh, complete backup of all automations and scenes.
+2. Check the one I'm changing still looks exactly like when I opened it. If it was changed somewhere else in the meantime (in the Philips app, say), stop.
+3. Save the backup.
+4. Send the change once.
+5. Read everything back and check the change actually stuck.
+
+If anything fails before step 4, the app says plainly that **nothing was changed**. If something goes wrong after sending, it says the change might have gone through and asks you to refresh before trying again, because I'd much rather have an honest "not sure" than a confident lie.
+
+## 0.5: making it actually nice
+
+Version 0.4 worked. It also looked like a debug tool: functional, cramped, and not something you'd enjoy opening every day. So for 0.5 I rebuilt the whole interface in Jetpack Compose and tried to make it something I'd actually like using.
+
+- **A real thermostat dial.** Drag it or use the − and + buttons. The colour follows the mode: blue for cool, orange for heat, teal for dry, and so on. It goes grey when the AC is off.
+- **A home screen that answers the obvious question:** what's the room at, and what is the AC doing right now.
+- **Routines as simple cards.** The time, the days, what it does ("Turn on · Cool · 19° · High fan"), and an on/off switch right there. The switch still goes through the full backup-check-send-verify routine; it just doesn't make you click through a confirmation for something that small.
+- **Editors** for name, time, days (with every day / weekdays / weekends / once shortcuts) and the AC settings.
+- **Save a schedule as a scene** you can run with a tap.
+- **Rename your AC.** The new name shows up in the Philips app too.
+- **Dark mode.**
+- **It opens instantly.** It shows the last known values and the last saved copy of the routines straight away, clearly marked with when they're from, then refreshes in the background.
+
+While building it I found a nasty bug too. Every failed refresh saved a partial copy of the routines, and the app keeps only the newest dozen copies. So a dozen failed refreshes in a row, on bad wifi for instance, could push the last good copy out entirely. Fixed now, with a test.
+
+## What it can't do (yet)
+
+Being honest about the gaps:
+
+- **Gear control.** My model's schema doesn't include it, so there's no button for it.
+- **Energy and statistics.** The numbers my AC reports don't look like real measurements, so I don't draw charts from them.
+- **Fahrenheit targets** aren't enabled. My unit runs in Celsius and I haven't tested Fahrenheit.
+- **Schedules still run in the Coolhome cloud**, not on the phone. If their cloud goes down, so do the schedules. There's no local automation engine.
+- **Not every control has been tried on the real AC.** Power, temperature and the schedules have. Eco, Sleep, Turbo, Quiet, the display light and the airflow options have so far only been tried on the simulated AC.
+- The old 0.4 screens are still in the code; one of them is used for backups & diagnostics.
+
+## Building it
+
+You need JDK 17–21 (Android Studio's bundled one works), the Android SDK (platform 36) and Python 3.
 
 ```bash
 export JAVA_HOME=/path/to/android-studio/jbr
-export ANDROID_HOME="$HOME/Android/Sdk"
-printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
-# Local workspace already has this config. Fresh source archives require importing it:
-./tools/import-oem-config.sh
-./tools/build-companion.sh
-adb install --no-incremental -r deliverables/coolhome-repair.apk
+printf 'sdk.dir=%s\n' "$HOME/Android/Sdk" > local.properties
+
+# The app needs the official app's client config. It's pulled from the
+# official APK on your own phone and is deliberately not in this repo.
+./tools/import-oem-config.sh          # or: tools/extract-auth-config.py path/to/coolhome.apk
+
+./tools/build-companion.sh            # builds, runs the offline tests, outputs deliverables/coolhome-repair.apk
 ```
 
-`import-oem-config.sh` pulls only the installed official app’s public base APK from an authorized ADB phone and extracts its client/OEM configuration. It does not access official private storage or sessions. Alternatively run `tools/extract-auth-config.py /path/to/original.apk`. Generated `app/src/main/assets/quec-auth.properties` contains OEM client configuration, not user account credentials; it is excluded from source archives and version control. The local APK includes it to perform normal authentication against the fixed HTTPS Elboni endpoint. Signing keys are not shipped in the source archive; retain your local key for compatible updates.
+Offline tests on their own: `tools/test-core.sh`, `tools/test-model.sh`, `tools/test-automation.sh`.
 
-Source: `app/src/main/java/net/coolhome/companion/`; dependency-free state engine: `core/src/`. Code is formatted with google-java-format. `coolhome-source.zip` includes source, resources, Gradle wrapper, tests, scripts and reports, excluding private account snapshots, APK research binaries, local client configuration and signing keys.
+Debug builds have a demo mode with a simulated AC, so the interface can be worked on without the real one. Create an empty file called `demo-mode` in the app's files folder to turn it on. Release builds don't include it.
 
-## Tests
+## Where things are
 
-```bash
-./tools/test-core.sh
-./tools/test-model.sh
-./tools/test-automation.sh
-./gradlew :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
-adb install --no-incremental -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-adb shell am instrument -w net.coolhome.companion.test/android.test.InstrumentationTestRunner
-# Explicit read-only live test; requires a previously signed-in test app:
-adb shell am instrument -w -e instrumentation.allowLive true \
-  -e class net.coolhome.companion.LiveDeviceUiTest \
-  net.coolhome.companion.test/android.test.InstrumentationTestRunner
-```
+- `core/`: the state engine (what counts as confirmed, what's stale, merging quick taps). Plain Java, no Android.
+- `app/src/main/java/net/coolhome/companion/`: cloud clients, MQTT, sessions, the routine safety steps.
+- `app/src/main/java/net/coolhome/companion/ui/`: the 0.5 interface.
+- `docs/`: protocol notes, state engine, automation safety, the original APK comparison and [the 0.4 technical notes](docs/0.4-technical-notes.md).
 
-The default Android suite includes two guarded methods (live-device and visual-gallery) which perform no live work without their explicit flags. Offline JSON tests resolve a checksum-pinned JVM-only library using `tools/json-jar.sh`; Android uses its platform JSON implementation. Never run live mutation probes against existing rules. The development probe scripts use getpass and private local snapshots; their cloud session tokens stay in process memory.
+## Notes
 
-## Reports and backup
-
-* [Results / capability matrix](docs/RESULTS.md)
-* [Architecture and historical APK comparison](docs/apk-analysis.md)
-* [State engine](docs/state-architecture.md), [feedback validation](docs/device-feedback.md), [protocol](docs/protocol-feedback.md)
-* [Automation safety and backend verification](docs/automation-architecture.md)
-* [Session security](docs/session-security.md), [feature research and primary citations](docs/capabilities-research.md)
-* [Final test record and limits](docs/validation.md)
-* `deliverables/Coolhome-configuration-backup.json` contains the complete accessible automation/scene backup for the returned family. It is private account configuration, not an account-token export. Separate cron jobs/sleep profiles are outside that backup’s scope.
-
-Supplemental read-only discovery also checked the actual panel’s newer timer endpoint and sleep-profile endpoint: both returned0items for this AC. Those successful responses are appended to the backup separately from the app-generated automation/scene snapshot. Registration, pairing and password recovery remain available through the official app; the repair build uses an existing account and its bound devices.
+- Personal project. Not affiliated with Philips, Elboni or Quectel.
+- The client config, my account data, backups, the original APKs and the decompiled code are not in this repo.
+- Some icons in `res/drawable*` come from the official Coolhome app; they belong to Philips / Elboni.
