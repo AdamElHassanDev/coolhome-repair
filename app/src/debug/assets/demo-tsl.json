@@ -1,0 +1,3344 @@
+{
+  "code": 200,
+  "msg": "",
+  "data": {
+    "profile": {
+      "tslVersion": "1.2.0",
+      "productKey": "pe12je",
+      "version": "20260604011907094"
+    },
+    "properties": [
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "switch",
+        "dataType": "BOOL",
+        "name": "Switch",
+        "subType": "RW",
+        "id": 1,
+        "sort": 0,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "remote_control_countdown_switch_close",
+        "dataType": "BOOL",
+        "name": "Remote Control Countdown Switch Close",
+        "subType": "RW",
+        "id": 51,
+        "sort": 0,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "remote_control_countdown_switch_open",
+        "dataType": "BOOL",
+        "name": "Remote Control Countdown Switch Open",
+        "subType": "RW",
+        "id": 50,
+        "sort": 0,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": {
+          "unit": "",
+          "min": "16",
+          "max": "88",
+          "step": "0.5"
+        },
+        "code": "temp_set",
+        "dataType": "FLOAT",
+        "name": "Temperature Setting",
+        "subType": "RW",
+        "id": 2,
+        "sort": 1,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": {
+          "unit": "℃ (Celsius)",
+          "min": "-20",
+          "max": "100",
+          "multiple": "",
+          "step": "0.1"
+        },
+        "code": "room_temp",
+        "dataType": "FLOAT",
+        "name": "Indoor Temp",
+        "subType": "R",
+        "id": 3,
+        "sort": 2,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Auto",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Cool",
+            "value": "1"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Heat",
+            "value": "2"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Dehum.",
+            "value": "3"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Fan",
+            "value": "4"
+          }
+        ],
+        "code": "mode",
+        "dataType": "ENUM",
+        "name": "Mode",
+        "subType": "RW",
+        "id": 4,
+        "sort": 3,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Auto",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Low",
+            "value": "1"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Medium",
+            "value": "3"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "High",
+            "value": "5"
+          }
+        ],
+        "code": "fan_speed",
+        "dataType": "ENUM",
+        "name": "Wind Speed",
+        "subType": "RW",
+        "id": 5,
+        "sort": 4,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "strong_wind_switch",
+        "dataType": "BOOL",
+        "name": "Turbo",
+        "subType": "RW",
+        "id": 6,
+        "sort": 5,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "silent_wind_switch",
+        "dataType": "BOOL",
+        "name": "Quiet",
+        "subType": "RW",
+        "id": 7,
+        "sort": 6,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Off",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "U-D",
+            "value": "1"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Soft air",
+            "value": "2"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Ceiling",
+            "value": "9"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Floor",
+            "value": "10"
+          }
+        ],
+        "code": "fan_type",
+        "dataType": "ENUM",
+        "name": "U-D",
+        "subType": "RW",
+        "id": 8,
+        "sort": 7,
+        "type": "PROPERTY",
+        "desc": "其中0代表上下扫风关闭、1代表开启上下扫风、2代表协议全柔风、3代表协议环抱柔风、4代表协议防直吹柔风、5代表协议地毯风"
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "eco",
+        "dataType": "BOOL",
+        "name": "eco",
+        "subType": "RW",
+        "id": 9,
+        "sort": 8,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Off",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Same-direction Swing",
+            "value": "1"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "13 Left Swing",
+            "value": "2"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "35 Right Swing",
+            "value": "3"
+          }
+        ],
+        "code": "horizontal",
+        "dataType": "ENUM",
+        "name": "L-R",
+        "subType": "RW",
+        "id": 10,
+        "sort": 9,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "health",
+        "dataType": "BOOL",
+        "name": "Health",
+        "subType": "RW",
+        "id": 11,
+        "sort": 10,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "cleaning",
+        "dataType": "BOOL",
+        "name": "Clean",
+        "subType": "RW",
+        "id": 12,
+        "sort": 11,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "display",
+        "dataType": "BOOL",
+        "name": "Display",
+        "subType": "RW",
+        "id": 13,
+        "sort": 12,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "sterilize",
+        "dataType": "BOOL",
+        "name": "57℃ADC",
+        "subType": "RW",
+        "id": 14,
+        "sort": 13,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "dry",
+        "dataType": "BOOL",
+        "name": "Dry",
+        "subType": "RW",
+        "id": 16,
+        "sort": 15,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": {
+          "unit": "kW.h (Kilowatt-hour)",
+          "min": "0",
+          "max": "999999",
+          "step": "0.01"
+        },
+        "code": "load_power_consumption",
+        "dataType": "FLOAT",
+        "name": "Power Consumption",
+        "subType": "R",
+        "id": 17,
+        "sort": 16,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": {
+          "unit": "Hours",
+          "min": "0",
+          "max": "99999",
+          "multiple": "",
+          "step": "0.1"
+        },
+        "code": "running_time",
+        "dataType": "FLOAT",
+        "name": "Running Time",
+        "subType": "R",
+        "id": 18,
+        "sort": 17,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Unit",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Unit",
+            "value": "1"
+          }
+        ],
+        "code": "temp_unit",
+        "dataType": "ENUM",
+        "name": "Temperature Scale Unit",
+        "subType": "RW",
+        "id": 19,
+        "sort": 18,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": {
+          "length": "14"
+        },
+        "code": "protocol_version",
+        "dataType": "TEXT",
+        "name": "Protocol Version",
+        "subType": "R",
+        "id": 20,
+        "sort": 19,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": {
+          "length": "14"
+        },
+        "code": "air_conditio_program_ver_num",
+        "dataType": "TEXT",
+        "name": "Air Conditioner Program Version Number",
+        "subType": "R",
+        "id": 21,
+        "sort": 20,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "3d_air",
+        "dataType": "BOOL",
+        "name": "3D Air",
+        "subType": "RW",
+        "id": 22,
+        "sort": 21,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Default",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Blow on Me",
+            "value": "1"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Don't Blow on Me",
+            "value": "2"
+          }
+        ],
+        "code": "sound_source_location",
+        "dataType": "ENUM",
+        "name": "Sound Source Positioning",
+        "subType": "RW",
+        "id": 23,
+        "sort": 22,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "Awakening",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Not Awakened",
+            "value": "false"
+          }
+        ],
+        "code": "voice_wake_up_state",
+        "dataType": "BOOL",
+        "name": "Voice Awakening Status",
+        "subType": "R",
+        "id": 24,
+        "sort": 23,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "Voice On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Voice Off",
+            "value": "false"
+          }
+        ],
+        "code": "voice_switch",
+        "dataType": "BOOL",
+        "name": "Voice Function Switch",
+        "subType": "RW",
+        "id": 25,
+        "sort": 24,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "diy_sleep_switch",
+        "dataType": "BOOL",
+        "name": "Sleep Curve Switch",
+        "subType": "RW",
+        "id": 26,
+        "sort": 25,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Display According to Customer Requirements",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Set Temperature Display",
+            "value": "1"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Indoor Ambient Temperature Display",
+            "value": "2"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Outdoor Ambient Temperature Display",
+            "value": "3"
+          }
+        ],
+        "code": "temp_display_mode",
+        "dataType": "ENUM",
+        "name": "Temperature Display Mode",
+        "subType": "RW",
+        "id": 27,
+        "sort": 26,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "sleep",
+        "dataType": "BOOL",
+        "name": "Sleep",
+        "subType": "RW",
+        "id": 28,
+        "sort": 27,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "air_conditioning_buzzer",
+        "dataType": "BOOL",
+        "name": "Air Conditioner Buzzer",
+        "subType": "RW",
+        "id": 29,
+        "sort": 28,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "in_control",
+        "dataType": "BOOL",
+        "name": "IN Intelligent Control",
+        "subType": "RW",
+        "id": 30,
+        "sort": 29,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "Left and Right Wind Zones",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Wind Zone Synchronization",
+            "value": "false"
+          }
+        ],
+        "code": "wind_region",
+        "dataType": "BOOL",
+        "name": "Wind Zone",
+        "subType": "RW",
+        "id": 31,
+        "sort": 30,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "new_trend",
+        "dataType": "BOOL",
+        "name": "Fresh Air",
+        "subType": "RW",
+        "id": 32,
+        "sort": 31,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "Inspection Inquiry",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Normal Mode",
+            "value": "false"
+          }
+        ],
+        "code": "examination_mode",
+        "dataType": "BOOL",
+        "name": "Inspection Mode",
+        "subType": "RW",
+        "id": 33,
+        "sort": 32,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "child_lock",
+        "dataType": "BOOL",
+        "name": "Child Lock",
+        "subType": "RW",
+        "id": 34,
+        "sort": 33,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": {
+          "unit": "h (hours)",
+          "min": "0",
+          "max": "48",
+          "multiple": "",
+          "step": "0.5"
+        },
+        "code": "countdown",
+        "dataType": "FLOAT",
+        "name": "Countdown",
+        "subType": "RW",
+        "id": 35,
+        "sort": 34,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "rwarea_rl_sweep",
+        "dataType": "BOOL",
+        "name": "Left and Right Swing of the Right Wind Zone",
+        "subType": "RW",
+        "id": 36,
+        "sort": 35,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "rwarea_ud_sweep",
+        "dataType": "BOOL",
+        "name": "Up and Down Swing of the Right Wind Zone",
+        "subType": "RW",
+        "id": 37,
+        "sort": 36,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "lwarea_rl_sweep",
+        "dataType": "BOOL",
+        "name": "Left and Right Swing of the Left Wind Zone",
+        "subType": "RW",
+        "id": 38,
+        "sort": 37,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "BOOL",
+            "name": "On",
+            "value": "true"
+          },
+          {
+            "dataType": "BOOL",
+            "name": "Off",
+            "value": "false"
+          }
+        ],
+        "code": "lwarea_ud_sweep",
+        "dataType": "BOOL",
+        "name": "Up and Down Swing of the Left Wind Zone",
+        "subType": "RW",
+        "id": 39,
+        "sort": 38,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Low Wind Speed",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Medium Wind Speed",
+            "value": "1"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "High Wind Speed",
+            "value": "2"
+          }
+        ],
+        "code": "rwzone_set",
+        "dataType": "ENUM",
+        "name": "Right Wind Zone Damper Setting",
+        "subType": "RW",
+        "id": 40,
+        "sort": 39,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Low",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Medium",
+            "value": "1"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "High",
+            "value": "2"
+          }
+        ],
+        "code": "lwzone_set",
+        "dataType": "ENUM",
+        "name": "Left Wind Zone Damper Setting",
+        "subType": "RW",
+        "id": 41,
+        "sort": 40,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Low",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Medium",
+            "value": "1"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "High",
+            "value": "2"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Auto",
+            "value": "3"
+          }
+        ],
+        "code": "fresh_air_damper_setting",
+        "dataType": "ENUM",
+        "name": "Fresh Air Fan Speed Setting",
+        "subType": "RW",
+        "id": 42,
+        "sort": 41,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Excellent",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Good",
+            "value": "1"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Medium",
+            "value": "2"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Poor",
+            "value": "3"
+          }
+        ],
+        "code": "air_quality_class",
+        "dataType": "ENUM",
+        "name": "Air Quality Level",
+        "subType": "R",
+        "id": 43,
+        "sort": 42,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": {
+          "length": "14"
+        },
+        "code": "device_id",
+        "dataType": "TEXT",
+        "name": "Model ID",
+        "subType": "R",
+        "id": 44,
+        "sort": 43,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "dataType": "ENUM",
+            "name": "Low Concentration",
+            "value": "0"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "Medium Concentration",
+            "value": "1"
+          },
+          {
+            "dataType": "ENUM",
+            "name": "High Concentration",
+            "value": "2"
+          }
+        ],
+        "code": "co2",
+        "dataType": "ENUM",
+        "name": "Carbon Dioxide Concentration Level",
+        "subType": "R",
+        "id": 45,
+        "sort": 44,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": {
+          "length": "14"
+        },
+        "code": "device_short_code",
+        "dataType": "TEXT",
+        "name": "Short Code of the Air Conditioner Model",
+        "subType": "R",
+        "id": 46,
+        "sort": 45,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": {
+          "unit": "Points",
+          "min": "0",
+          "max": "100",
+          "multiple": "",
+          "step": "1"
+        },
+        "code": "examination_score",
+        "dataType": "INT",
+        "name": "Inspection Score",
+        "subType": "R",
+        "id": 47,
+        "sort": 46,
+        "type": "PROPERTY",
+        "desc": ""
+      },
+      {
+        "specs": [
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_high_vol",
+            "dataType": "BOOL",
+            "name": "System High Pressure Protection",
+            "id": 1
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_low_vol",
+            "dataType": "BOOL",
+            "name": "System Low Pressure Protection",
+            "id": 2
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_current_fault",
+            "dataType": "BOOL",
+            "name": "Compressor Phase Current Detection Circuit Fault",
+            "id": 3
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "dc_fan_fault",
+            "dataType": "BOOL",
+            "name": "Phase Current Detection Circuit Fault of the Outdoor DC Fan",
+            "id": 4
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "auxiliary_thermal_adhesion",
+            "dataType": "BOOL",
+            "name": "Auxiliary Heating Adhesion Protection",
+            "id": 5
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "jumper_cap_fault",
+            "dataType": "BOOL",
+            "name": "Jumper Cap Fault",
+            "id": 6
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "zero_crossing_fault",
+            "dataType": "BOOL",
+            "name": "Zero-crossing Detection Fault of the Indoor Unit",
+            "id": 7
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "indoor_fan_fault",
+            "dataType": "BOOL",
+            "name": "Indoor Fan Fault",
+            "id": 8
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "in_communication_fault",
+            "dataType": "BOOL",
+            "name": "Indoor Unit Reports Indoor and Outdoor Unit Communication Fault",
+            "id": 9
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "out_communication_fault",
+            "dataType": "BOOL",
+            "name": "Outdoor Unit Reports Indoor and Outdoor Unit Communication Fault",
+            "id": 10
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "others_fault",
+            "dataType": "BOOL",
+            "name": "Communication Fault Among the Main Board, Display Board and Handheld Operator",
+            "id": 11
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "pump_fault",
+            "dataType": "BOOL",
+            "name": "Water Pump Fault",
+            "id": 12
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "water_full_protection",
+            "dataType": "BOOL",
+            "name": "Water Full Protection",
+            "id": 13
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "touch_key_fault",
+            "dataType": "BOOL",
+            "name": "Touch Button Initialization Failure",
+            "id": 14
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "out_eeprom",
+            "dataType": "BOOL",
+            "name": "EEPROM Fault of the Outdoor Unit",
+            "id": 15
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "charging_fault",
+            "dataType": "BOOL",
+            "name": "Charging Fault",
+            "id": 16
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "current_detection_circuit_fault",
+            "dataType": "BOOL",
+            "name": "Whole Machine Current Detection Circuit Fault",
+            "id": 17
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "pfc_fault",
+            "dataType": "BOOL",
+            "name": "PFC Current Detection Circuit Fault",
+            "id": 18
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "in_ex_dev_fault",
+            "dataType": "BOOL",
+            "name": "Indoor and Outdoor Unit Mismatch Fault",
+            "id": 19
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "pattern_conflict",
+            "dataType": "BOOL",
+            "name": "Mode Conflict",
+            "id": 20
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "external_machine_fault",
+            "dataType": "BOOL",
+            "name": "Abnormal Level of the Outdoor Unit Selection Port",
+            "id": 21
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "external_jumper_cap_fault",
+            "dataType": "BOOL",
+            "name": "Outdoor Unit Jumper Cap Fault",
+            "id": 22
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "main_control_driver_fault",
+            "dataType": "BOOL",
+            "name": "Communication Fault Between the Outdoor Unit Main Control and the Drive",
+            "id": 23
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "indoor_temp_fault",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Indoor Ambient Temperature Sensing Bulb",
+            "id": 24
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "indoor_pipe_temp_fault",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Indoor Pipe Temperature Sensing Bulb",
+            "id": 25
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "outdoor_temp_fault",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Outdoor Ambient Temperature Sensing Bulb",
+            "id": 26
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "outdoor_pipe_temp_fault",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Outdoor Pipe Temperature Sensing Bulb",
+            "id": 27
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "outdoor_exhaust_temp_fault",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Outdoor Exhaust Temperature Sensing Bulb",
+            "id": 28
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_module_temp_fault",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Compressor Module Temperature Sensing Bulb",
+            "id": 29
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "liquid_pipe_temperature_fault",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Liquid Pipe Temperature Sensing Bulb",
+            "id": 30
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "air_pipe_temp_fault",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Gas Pipe Temperature Sensing Bulb",
+            "id": 31
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "exhaust_temp_fault",
+            "dataType": "BOOL",
+            "name": "Exhaust Temperature Sensing Bulb Failure",
+            "id": 32
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "humidity_sensor_fault",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Humidity Sensor",
+            "id": 33
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "gas_sensor_fault",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Gas Sensor",
+            "id": 34
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "air_outlet_temp_fault",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Air Outlet Temperature Sensing Bulb",
+            "id": 35
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "overload_protection",
+            "dataType": "BOOL",
+            "name": "Overload Protection",
+            "id": 36
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_overload_protection",
+            "dataType": "BOOL",
+            "name": "Compressor Overload Protection",
+            "id": 37
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "hbs_current_fault",
+            "dataType": "BOOL",
+            "name": "HBS Power Supply Current Protection",
+            "id": 38
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "defective_indoor_circuit_board_fault",
+            "dataType": "BOOL",
+            "name": "Poor Indoor Circuit Board",
+            "id": 39
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "capacity_dip_fault",
+            "dataType": "BOOL",
+            "name": "Abnormal Capacity DIP Switch",
+            "id": 40
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "wire_controller_fault",
+            "dataType": "BOOL",
+            "name": "Abnormality of the Wired Controller Circuit Board",
+            "id": 41
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "internal_machine_fault",
+            "dataType": "BOOL",
+            "name": "No Address for the Indoor Unit",
+            "id": 42
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_internal_machine_fault",
+            "dataType": "BOOL",
+            "name": "No Main Indoor Unit in the System",
+            "id": 43
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "machine_num_fault",
+            "dataType": "BOOL",
+            "name": "Inconsistent Number of Indoor Units for One Controller with Multiple Units",
+            "id": 44
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "machine_type_fault",
+            "dataType": "BOOL",
+            "name": "Inconsistent Indoor Unit Series for One Controller with Multiple Units",
+            "id": 45
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "indoor_unit_fault",
+            "dataType": "BOOL",
+            "name": "Total Fault of the Indoor Unit",
+            "id": 46
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "high_and_low_pressure_sensors_fault",
+            "dataType": "BOOL",
+            "name": "High and Low Pressure Sensors Connected in Reverse",
+            "id": 47
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "lack_refrigerant_protection",
+            "dataType": "BOOL",
+            "name": "Refrigerant Lack Protection",
+            "id": 48
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "mainboard_external_machine_fault",
+            "dataType": "BOOL",
+            "name": "Poor Outdoor Unit Main Board",
+            "id": 49
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "internal_machine_missing_fault",
+            "dataType": "BOOL",
+            "name": "Indoor Unit Missing Fault",
+            "id": 50
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "outdoor_unit_fault",
+            "dataType": "BOOL",
+            "name": "Total Fault of the Outdoor Unit",
+            "id": 51
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "liquid_outlet_temp_fault",
+            "dataType": "BOOL",
+            "name": "Liquid Outlet Temperature Sensor Fault of the Subcooler",
+            "id": 52
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "exhaust_gas_temp_fault",
+            "dataType": "BOOL",
+            "name": "System Exhaust Temperature Sensing Bulb Detachment Fault",
+            "id": 53
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_high_pressure_fault",
+            "dataType": "BOOL",
+            "name": "System High Pressure Sensor Fault",
+            "id": 54
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_low_pressure_fault",
+            "dataType": "BOOL",
+            "name": "System Low Pressure Sensor Fault",
+            "id": 55
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "fros_temp_fault",
+            "dataType": "BOOL",
+            "name": "System Defrosting Temperature Sensing Bulb Fault",
+            "id": 56
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_heat_exchanger_gas_fault",
+            "dataType": "BOOL",
+            "name": "Gas Outlet Temperature Sensing Bulb Fault of the System Heat Exchanger",
+            "id": 57
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "inlet_pipe_temp_fault",
+            "dataType": "BOOL",
+            "name": "Inlet Pipe Temperature Sensor Fault",
+            "id": 58
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "outlet_tempsensor_fault",
+            "dataType": "BOOL",
+            "name": "Outlet Pipe Temperature Sensor Fault",
+            "id": 59
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "steam_inlet_pipe_temp_fault",
+            "dataType": "BOOL",
+            "name": "Inlet Pipe Temperature Sensor Fault of the Gas Separator",
+            "id": 60
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "steam_outlet_pipe_temp_fault",
+            "dataType": "BOOL",
+            "name": "Outlet Pipe Temperature Sensor Fault of the Gas Separator",
+            "id": 61
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "steam_outlet_temp_fault",
+            "dataType": "BOOL",
+            "name": "Outlet Vapor Temperature Sensor Fault of the Subcooler",
+            "id": 62
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "wifi_communication_fault",
+            "dataType": "BOOL",
+            "name": "Communication Fault with the WIFI Module",
+            "id": 63
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "serve_communication_fault",
+            "dataType": "BOOL",
+            "name": "Communication Fault Between the WiFi Module and the Server",
+            "id": 64
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "wifi_hotspot_connection_fault",
+            "dataType": "BOOL",
+            "name": "WiFi Module Failed to Connect to the Hotspot",
+            "id": 65
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "voice_module_fault",
+            "dataType": "BOOL",
+            "name": "Communication Fault of the Voice Module",
+            "id": 66
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "overload_limit_frequency_reduction",
+            "dataType": "BOOL",
+            "name": "Overload Frequency Limiting and Reduction",
+            "id": 67
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "high_exhaust_temp_protection",
+            "dataType": "BOOL",
+            "name": "High Exhaust Temperature Protection",
+            "id": 68
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "freeze_protection",
+            "dataType": "BOOL",
+            "name": "Anti-freezing Protection",
+            "id": 69
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "fluorine_deficiency_protection",
+            "dataType": "BOOL",
+            "name": "Refrigerant Deficiency Protection",
+            "id": 70
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "four_way_valve_fault",
+            "dataType": "BOOL",
+            "name": "Four-way Valve Reversing Abnormality Protection",
+            "id": 71
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "outer_ring_temp_fault",
+            "dataType": "BOOL",
+            "name": "Outer Ring Temperature Abnormality Protection",
+            "id": 72
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_four_way_valve_gas_protection",
+            "dataType": "BOOL",
+            "name": "System Four-way Valve Gas Leakage Protection",
+            "id": 73
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "sys_clock_fault",
+            "dataType": "BOOL",
+            "name": "System Clock Abnormality",
+            "id": 74
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "low_system_high_voltage_protection",
+            "dataType": "BOOL",
+            "name": "System High Pressure Low Protection",
+            "id": 75
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "pressure_anomaly_protection",
+            "dataType": "BOOL",
+            "name": "Abnormal Pressure Protection",
+            "id": 76
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_exhaust_temperature_low_protection",
+            "dataType": "BOOL",
+            "name": "System Exhaust Temperature Low Protection",
+            "id": 77
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "ratio_rated_capacity_low",
+            "dataType": "BOOL",
+            "name": "Low Rated Capacity Ratio",
+            "id": 78
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "ratio_rated_capacity_high",
+            "dataType": "BOOL",
+            "name": "High Rated Capacity Ratio",
+            "id": 79
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "low_system_pressure_ratio_protection",
+            "dataType": "BOOL",
+            "name": "Low System Pressure Ratio Protection",
+            "id": 80
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_pressure_ratio_high_protection",
+            "dataType": "BOOL",
+            "name": "High System Pressure Ratio Protection",
+            "id": 81
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "low_pressure_protection",
+            "dataType": "BOOL",
+            "name": "Low Pressure Protection Before Startup",
+            "id": 82
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "the_system_unrecoverable",
+            "dataType": "BOOL",
+            "name": "Unrecoverable Fault of the System",
+            "id": 83
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_can_recover_faults",
+            "dataType": "BOOL",
+            "name": "Recoverable Fault of the System",
+            "id": 84
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_fails",
+            "dataType": "BOOL",
+            "name": "Whole Machine Non-shutdown Fault of the System",
+            "id": 85
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "fault",
+            "dataType": "BOOL",
+            "name": "Error",
+            "id": 86
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "system_stopped",
+            "dataType": "BOOL",
+            "name": "Whole Machine Shutdown Fault of the System",
+            "id": 87
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_out_protection",
+            "dataType": "BOOL",
+            "name": "Compressor Out-of-Step Protection",
+            "id": 88
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_startup_failure_protection",
+            "dataType": "BOOL",
+            "name": "Compressor Start Failure Protection",
+            "id": 89
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_phase_current_peak_protection",
+            "dataType": "BOOL",
+            "name": "Peak Value Protection of the Compressor Phase Current",
+            "id": 90
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_phase_current_protection",
+            "dataType": "BOOL",
+            "name": "Effective Value Protection of the Compressor Phase Current",
+            "id": 91
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_module_protection",
+            "dataType": "BOOL",
+            "name": "Compressor Module Protection",
+            "id": 92
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_module_overtemp_protection",
+            "dataType": "BOOL",
+            "name": "Compressor Module Over-temperature Protection",
+            "id": 93
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_phase_loss_protection",
+            "dataType": "BOOL",
+            "name": "Compressor Phase Loss Protection",
+            "id": 94
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "outdoor_dc_fan_protection",
+            "dataType": "BOOL",
+            "name": "Outdoor DC Fan Protection",
+            "id": 95
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "temp_senso_electric_box_inverter_fault",
+            "dataType": "BOOL",
+            "name": "Temperature Sensor Fault of the Inverter Compressor Drive Electrical Box",
+            "id": 96
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "variable_frequency_compressor_resets",
+            "dataType": "BOOL",
+            "name": "Reset of the Inverter Compressor Drive Module",
+            "id": 97
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_dc_fan_fault",
+            "dataType": "BOOL",
+            "name": "Fault of the Compressor and Outdoor DC Fan",
+            "id": 98
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "inver_com_drive_ac_input_current_protection",
+            "dataType": "BOOL",
+            "name": "Abnormal AC Input Current Protection of the Inverter Compressor Drive",
+            "id": 99
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "inver_com_drive_ac_input_voltage_protection",
+            "dataType": "BOOL",
+            "name": "Abnormal AC Input Voltage Protection of the Inverter Compressor Drive",
+            "id": 100
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "com_drive_board_power_supply_voltage",
+            "dataType": "BOOL",
+            "name": "Power Supply Voltage Protection of the Compressor Drive Board",
+            "id": 101
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "compressor_driver_plate_abnormal",
+            "dataType": "BOOL",
+            "name": "Abnormal Operation of the Compressor Drive Board",
+            "id": 102
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "the_compressor_driver_board_fault",
+            "dataType": "BOOL",
+            "name": "Compressor Drive Board Fault",
+            "id": 103
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "select_port_level_abnormal_fault",
+            "dataType": "BOOL",
+            "name": "Abnormal Level of the Selection Port",
+            "id": 104
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "internal_eeprom_fault",
+            "dataType": "BOOL",
+            "name": "EEPROM Fault of the Indoor Unit",
+            "id": 105
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "indoor_dc_fan_phase_current_fault",
+            "dataType": "BOOL",
+            "name": "Phase Current Detection Circuit Fault of the Indoor DC Fan",
+            "id": 106
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "indoor_dc_fan_protection",
+            "dataType": "BOOL",
+            "name": "Indoor DC Motor Protection",
+            "id": 107
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "fluorine_deficient_protective_shield",
+            "dataType": "BOOL",
+            "name": "Refrigerant Deficiency Protection Shielding",
+            "id": 108
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "feedforward_voltage_protection",
+            "dataType": "BOOL",
+            "name": "Feedforward Voltage Protection",
+            "id": 109
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "dc_input_voltage_high_protection",
+            "dataType": "BOOL",
+            "name": "DC Input High Voltage Protection",
+            "id": 110
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "dc_input_voltage_low_protection",
+            "dataType": "BOOL",
+            "name": "DC Input Low Voltage Protection",
+            "id": 111
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "dc_bus_voltage_drop_protection",
+            "dataType": "BOOL",
+            "name": "DC Bus Voltage Drop Protection",
+            "id": 112
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "whole_machine_current_protection",
+            "dataType": "BOOL",
+            "name": "Whole Machine Current Protection",
+            "id": 113
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "pfc_protection",
+            "dataType": "BOOL",
+            "name": "PFC Protection",
+            "id": 114
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "dust_sensor_on_short_circuit",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Dust Sensor",
+            "id": 115
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "fresh_air_filter_replacement_reminder",
+            "dataType": "BOOL",
+            "name": "Fresh Air Filter Replacement Reminder",
+            "id": 116
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "the_fresh_air_motor_fault",
+            "dataType": "BOOL",
+            "name": "Fresh Air Motor Fault",
+            "id": 117
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "power_supply_lacks_protection",
+            "dataType": "BOOL",
+            "name": "Power Supply Phase Loss and Reverse Phase Protection",
+            "id": 118
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "zero_live_line_fault",
+            "dataType": "BOOL",
+            "name": "Short Circuit Fault of the Neutral and Live Wires of the Connected Power Supply",
+            "id": 119
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "the_th_sensor_short_circuit",
+            "dataType": "BOOL",
+            "name": "Open or Short Circuit Fault of the Temperature and Humidity Sensor",
+            "id": 120
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "defrosting_heating_oil_return",
+            "dataType": "BOOL",
+            "name": "Defrosting or Heating Oil Return",
+            "id": 121
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "co2_dioxide_sensor_module_fault",
+            "dataType": "BOOL",
+            "name": "Carbon Dioxide Sensor Module Fault",
+            "id": 122
+          },
+          {
+            "specs": [
+              {
+                "dataType": "BOOL",
+                "name": "Yes",
+                "value": "true"
+              },
+              {
+                "dataType": "BOOL",
+                "name": "None",
+                "value": "false"
+              }
+            ],
+            "code": "wire_controller_temp_fault",
+            "dataType": "BOOL",
+            "name": "Temperature Sensor Fault of the Wired Controller",
+            "id": 123
+          }
+        ],
+        "code": "fault",
+        "dataType": "STRUCT",
+        "name": "Alarm Content",
+        "subType": "R",
+        "id": 48,
+        "sort": 47,
+        "type": "PROPERTY",
+        "desc": ""
+      }
+    ],
+    "events": [
+      {
+        "outputData": [
+          {
+            "$ref": "#/properties/id/48"
+          }
+        ],
+        "code": "fault_event",
+        "name": "Fault Alarm",
+        "subType": "WARN",
+        "id": 49,
+        "sort": 48,
+        "type": "EVENT",
+        "desc": ""
+      }
+    ]
+  },
+  "extMsg": null
+}
