@@ -18,6 +18,8 @@ import net.coolhome.companion.QuecAutomationClient
 import net.coolhome.companion.QuecReadClient
 import net.coolhome.companion.QuecSceneClient
 import net.coolhome.companion.RoutineOperations
+import net.coolhome.companion.SceneDraft
+import net.coolhome.companion.TokenSource
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -78,17 +80,20 @@ data class RoutinesState(
   val homes: Int = 0,
 )
 
+/** A device group of a home (family device list row with a gdid); actions address it by pk + gdid. */
+@Immutable data class DeviceGroup(val pk: String, val gdid: String, val name: String)
+
 sealed interface RoutineResult {
   data class Done(val title: String, val detail: String, val confirmed: Boolean) : RoutineResult
 
   data class Failed(val title: String, val detail: String) : RoutineResult
 }
 
-class RoutinesStore(context: Context, token: String) : AutoCloseable {
-  private val dir = File(context.filesDir, "automation-backups")
-  private val reads = QuecReadClient(token)
-  private val writes = QuecAutomationClient(token)
-  private val sceneWrites = QuecSceneClient(token)
+/** [dir] is this account's backup folder; backups never mix between accounts. */
+class RoutinesStore(context: Context, private val dir: File, tokens: TokenSource) : AutoCloseable {
+  private val reads = QuecReadClient(tokens)
+  private val writes = QuecAutomationClient(tokens)
+  private val sceneWrites = QuecSceneClient(tokens)
   private val repository = AutomationRepository(reads)
   private val ops =
     RoutineOperations(
@@ -111,6 +116,8 @@ class RoutinesStore(context: Context, token: String) : AutoCloseable {
         override fun delete(fid: String, sceneId: String) = sceneWrites.delete(fid, sceneId)
 
         override fun execute(fid: String, sceneId: String) = sceneWrites.execute(fid, sceneId)
+
+        override fun favourite(fid: String, sceneId: String, on: Boolean) = sceneWrites.favourite(fid, listOf(sceneId), on)
       },
       { purpose, data -> save(purpose, data) },
     )
@@ -166,8 +173,61 @@ class RoutinesStore(context: Context, token: String) : AutoCloseable {
       }
     }
 
-  suspend fun automation(fid: String?, baseline: JSONObject, draft: JSONObject?, op: String): RoutineResult =
-    mutate(baseline.optString("id")) {
+  /** Homes that can hold routines (family id → name). The cloud scopes routines to a home. */
+  fun homes(): List<Pair<String, String>> {
+    val scopes = _state.value.backup?.optJSONArray("scopes") ?: return emptyList()
+    return (0 until scopes.length()).mapNotNull { i ->
+      val scope = scopes.optJSONObject(i) ?: return@mapNotNull null
+      if (scope.isNull("fid")) return@mapNotNull null
+      val fid = scope.optString("fid").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+      fid to (scope.optJSONObject("family")?.optString("familyName")?.takeIf { it.isNotBlank() } ?: "Home")
+    }
+  }
+
+  /** Air conditioners on this account (read-only view of the shared device list). */
+  fun airConditioners(): List<Device> = AppGraph.devices.value.devices.filter { it.pk.isNotEmpty() && it.dk.isNotEmpty() }
+
+  private val abilityCache = HashMap<String, List<JSONObject>>()
+
+  /**
+   * Properties the automation engine accepts as conditions for [pk] (official ability/published,
+   * type 1). Empty when the product publishes none; device conditions are then not offered.
+   */
+  suspend fun conditionAbility(pk: String): List<JSONObject> =
+    withContext(Dispatchers.IO) {
+      synchronized(abilityCache) { abilityCache[pk] }
+        ?: run {
+          val rows =
+            if (AppGraph.demo) {
+              // Demo build: no cloud. Offer the read-only indoor temperature and power from the bundled TSL.
+              val tsl = schemas(listOf(pk))[pk]?.optJSONArray("properties") ?: JSONArray()
+              (0 until tsl.length()).mapNotNull { tsl.optJSONObject(it) }.filter { it.optString("code") in setOf("room_temp", "switch") }
+            } else {
+              val array = QuecAutomationClient.abilityRows(writes.ability(pk, 1), 1) ?: JSONArray()
+              (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+            }
+          // Only shapes the editor can express: a code, a numeric id, and BOOL/ENUM options or numeric bounds.
+          rows
+            .filter { r ->
+              r.optString("code").isNotEmpty() && r.opt("id") is Number &&
+                when (r.optString("dataType")) {
+                  "BOOL", "ENUM" -> (r.optJSONArray("specs")?.length() ?: 0) > 0
+                  "INT", "FLOAT", "DOUBLE" ->
+                    r.optJSONObject("specs")?.let { b ->
+                      val min = b.optString("min").toBigDecimalOrNull()
+                      val max = b.optString("max").toBigDecimalOrNull()
+                      val step = b.optString("step").toBigDecimalOrNull()
+                      min != null && max != null && step != null && step.signum() > 0 && min <= max
+                    } == true
+                  else -> false
+                }
+            }
+            .also { synchronized(abilityCache) { abilityCache[pk] = it } }
+        }
+    }
+
+  suspend fun automation(fid: String?, baseline: JSONObject?, draft: JSONObject?, op: String): RoutineResult =
+    mutate(baseline?.optString("id") ?: "new") {
       val o = ops.perform(fid, baseline, draft, op)
       o.after to
         if (o.confirmed)
@@ -190,8 +250,8 @@ class RoutinesStore(context: Context, token: String) : AutoCloseable {
           )
     }
 
-  suspend fun scene(fid: String?, baseline: JSONObject, draft: JSONObject?, op: String): RoutineResult =
-    mutate(baseline.optString("id")) {
+  suspend fun scene(fid: String?, baseline: JSONObject?, draft: JSONObject?, op: String): RoutineResult =
+    mutate(baseline?.optString("id") ?: "new") {
       val o = ops.performScene(fid, baseline, draft, op)
       o.after to
         if (o.confirmed)
@@ -212,6 +272,34 @@ class RoutinesStore(context: Context, token: String) : AutoCloseable {
           )
     }
 
+  /** Favourite (common) scene on/off, sent immediately like the official editor's star. */
+  suspend fun favourite(fid: String?, baseline: JSONObject, on: Boolean): RoutineResult =
+    mutate(baseline.optString("id")) {
+      val o = ops.performFavourite(fid, baseline, on)
+      o.after to
+        if (o.confirmed) RoutineResult.Done(if (on) "Added to favourites" else "Removed from favourites", "Coolhome confirmed the change.", true)
+        else RoutineResult.Done("Sent, but not confirmed yet", "Refresh and check the scene before trying again. A backup was saved first.", false)
+    }
+
+  /**
+   * Favourite scenes of [fid] in the cloud's order, as the official home page loads them
+   * (selectCommonSceneList, page 1, pageSize 10). Only ids that are also in the loaded scene list
+   * are returned, so they can run through the normal checked run flow.
+   */
+  suspend fun commonScenes(fid: String): Result<List<Scene>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        if (AppGraph.demo) return@runCatching _state.value.scenes.filter { it.fid == fid && it.favourite }
+        val data = sceneWrites.commonScenes(fid, 1, 10).opt("data")
+        val rows = (data as? JSONArray) ?: (data as? JSONObject)?.let { it.optJSONArray("list") ?: it.optJSONArray("rows") } ?: JSONArray()
+        val ids = (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.mapNotNull { r ->
+          (r.optJSONObject("sceneInfo")?.optString("sceneId") ?: r.optString("sceneId")).takeIf { it.isNotBlank() && it != "null" }
+        }
+        val known = _state.value.scenes.filter { it.fid == fid }.associateBy { it.id }
+        ids.distinct().mapNotNull { known[it] }
+      }
+    }
+
   suspend fun run(fid: String?, baseline: JSONObject): RoutineResult =
     mutate(baseline.optString("id")) {
       val o = ops.runScene(fid, baseline)
@@ -230,6 +318,168 @@ class RoutinesStore(context: Context, token: String) : AutoCloseable {
           )
     }
 
+  // ------------------------------------------------------------------ home data for the editors
+
+  /** The home's "lng,lat" (getFamilyList familyCoordinates), needed for daytime/night active hours. */
+  fun homeLocation(fid: String?): String? {
+    val scopes = _state.value.backup?.optJSONArray("scopes") ?: return null
+    for (i in 0 until scopes.length()) {
+      val scope = scopes.optJSONObject(i) ?: continue
+      if (scope.isNull("fid") || scope.optString("fid") != fid) continue
+      val c = scope.optJSONObject("family")?.optString("familyCoordinates")?.trim().orEmpty()
+      return c.takeIf { it.matches(Regex("-?[0-9]{1,3}(\\.[0-9]+)?,\\s*-?[0-9]{1,3}(\\.[0-9]+)?")) }
+    }
+    return null
+  }
+
+  /** Device groups of [fid] (read-only, official picker query). Empty in the demo build. */
+  suspend fun groups(fid: String): Result<List<DeviceGroup>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        if (AppGraph.demo) return@runCatching emptyList()
+        val out = ArrayList<DeviceGroup>()
+        var page = 1
+        while (page <= 10) {
+          val response = writes.familyDevicesWithGroups(fid, page)
+          QuecAutomationClient.groupRows(response).forEach {
+            out += DeviceGroup(it.optString("productKey"), it.optString("gdid"), it.optString("deviceName").takeIf { n -> n.isNotBlank() && n != "null" } ?: "Device group")
+          }
+          val d = response.optJSONObject("data")
+          val rows = (d?.optJSONArray("list") ?: d?.optJSONArray("rows") ?: d?.optJSONArray("records"))?.length() ?: 0
+          val total = response.optJSONObject("data")?.optInt("total", -1) ?: -1
+          if (rows < 20 || (total >= 0 && page * 20 >= total)) break
+          page++
+        }
+        out.distinctBy { it.pk to it.gdid }
+      }
+    }
+
+  // ------------------------------------------------------------------ test runs (actuate devices; nothing saved)
+
+  /**
+   * Official "Test": POST automation/test, then read getTestAutomation after the 6 s test timeout,
+   * at most TEST_REPEAT times (AutoConstants; the SDK's own polling loop is not decompiled, see
+   * AutoRepository.testAutomation). Never retries the test itself.
+   */
+  suspend fun testAutomation(fid: String?, draft: JSONObject): RoutineResult {
+    if (fid == null) return RoutineResult.Failed("Nothing was sent", notSentReason("family context"))
+    if (AppGraph.demo) return RoutineResult.Failed("Not available in the demo", "Test runs need a Coolhome account.")
+    if (_state.value.busyId != null) return RoutineResult.Failed("Please wait", "Another change is still being checked.")
+    _state.value = _state.value.copy(busyId = "test")
+    try {
+      try {
+        withContext(Dispatchers.IO) { ops.checkBeforeTest(fid, draft) }
+      } catch (e: RoutineOperations.NotSentException) {
+        return RoutineResult.Failed("Nothing was sent", notSentReason(e.message))
+      } catch (e: IllegalArgumentException) {
+        return RoutineResult.Failed("Nothing was sent", e.message ?: "Check the steps and try again.")
+      }
+      val receipt =
+        try {
+          withContext(Dispatchers.IO) { writes.test(fid, draft) }
+        } catch (e: IllegalArgumentException) {
+          return RoutineResult.Failed("Nothing was sent", e.message ?: "Check the steps and try again.")
+        } catch (e: TokenSource.SessionExpiredException) {
+          return RoutineResult.Failed("Nothing was sent", if (e.renewed) "Your Coolhome sign-in was renewed. Try again." else "Your Coolhome sign-in has ended. Sign in again, then retry.")
+        } catch (e: Exception) {
+          return RoutineResult.Failed("Test not confirmed", (e.message ?: "Request failed") + "\n\nIf it reached Coolhome your AC may already have changed. Check it before testing again.")
+        }
+      val id = receipt.opt("data")?.toString()?.toLongOrNull()
+        ?: return RoutineResult.Done("Test sent", "Coolhome accepted the test but returned no result to check. Look at your AC to see what happened.", false)
+      repeat(QuecAutomationClient.TEST_REPEAT) {
+        kotlinx.coroutines.delay(QuecAutomationClient.TEST_TIMEOUT_MS)
+        val data = withContext(Dispatchers.IO) { runCatching { writes.testResult(id).optJSONObject("data") }.getOrNull() }
+        when (RoutineOperations.testOutcome(data)) {
+          0 -> return RoutineResult.Done("Test passed", "Every step reached its device (${data!!.optInt("successCount")} of ${data.optInt("successCount")}). Nothing was saved.", true)
+          1 -> return RoutineResult.Done("Partly worked", "${data!!.optInt("failCount")} of ${data.optInt("failCount") + data.optInt("successCount")} steps failed.${failures(data)}\n\nNothing was saved.", false)
+          2 -> return RoutineResult.Done("Test failed", "No step reached its device.${failures(data)}\n\nNothing was saved.", false)
+          else -> {}
+        }
+      }
+      return RoutineResult.Done("No result yet", "Coolhome accepted the test but hasn't reported back. Check your AC to see what happened. Nothing was saved.", false)
+    } finally {
+      _state.value = _state.value.copy(busyId = null)
+    }
+  }
+
+  private fun failures(data: JSONObject?): String {
+    val names = ArrayList<String>()
+    data?.optString("overallFailMsg")?.takeIf { it.isNotBlank() && it != "null" }?.let { names += it }
+    val list = data?.optJSONArray("failActionList")
+    for (i in 0 until (list?.length() ?: 0)) {
+      val row = list!!.optJSONObject(i) ?: continue
+      val n = row.optString("name").takeIf { it.isNotBlank() && it != "null" } ?: continue
+      val msg = row.optString("failMsg").takeIf { it.isNotBlank() && it != "null" }
+      names += if (msg != null) "$n: $msg" else n
+    }
+    return if (names.isEmpty()) "" else "\n\n" + names.joinToString("\n")
+  }
+
+  /**
+   * Official scene "Test" (POST sceneTest): runs the draft once without saving it. Same checks as
+   * running a saved scene (SceneDraft.validate against the TSL).
+   */
+  suspend fun testScene(fid: String?, draft: JSONObject): RoutineResult {
+    if (fid == null) return RoutineResult.Failed("Nothing was sent", notSentReason("family context"))
+    if (AppGraph.demo) return RoutineResult.Failed("Not available in the demo", "Test runs need a Coolhome account.")
+    if (_state.value.busyId != null) return RoutineResult.Failed("Please wait", "Another change is still being checked.")
+    _state.value = _state.value.copy(busyId = "test")
+    try {
+      val list = draft.getJSONObject("sceneInfo").getJSONArray("metaDataList")
+      try {
+        SceneDraft.validate(draft, schemas((0 until list.length()).map { list.getJSONObject(it).optString("productKey") }))
+      } catch (e: Exception) {
+        return RoutineResult.Failed("Nothing was sent", e.message ?: "Check the scene and try again.")
+      }
+      val data =
+        try {
+          withContext(Dispatchers.IO) { sceneWrites.test(fid, draft) }.optJSONObject("data")
+        } catch (e: TokenSource.SessionExpiredException) {
+          return RoutineResult.Failed("Nothing was sent", if (e.renewed) "Your Coolhome sign-in was renewed. Try again." else "Your Coolhome sign-in has ended. Sign in again, then retry.")
+        } catch (e: Exception) {
+          return RoutineResult.Failed("Test not confirmed", (e.message ?: "Request failed") + "\n\nIf it reached Coolhome your AC may already have changed. Check it before testing again.")
+        }
+      val failed = data?.optInt("failCount", 0) ?: 0
+      return if (failed > 0)
+        RoutineResult.Done("Ran with $failed failed ${if (failed == 1) "device" else "devices"}", "Some settings may have applied. Check your AC. Nothing was saved.", false)
+      else RoutineResult.Done("Test sent", "Coolhome accepted it. Your AC's controls will show what it actually applied. Nothing was saved.", false)
+    } finally {
+      _state.value = _state.value.copy(busyId = null)
+    }
+  }
+
+  // ------------------------------------------------------------------ run history (read-only)
+
+  /** Recent runs of one automation (first page of automation/log/list, filtered by automationId). */
+  suspend fun automationRuns(fid: String?, automationId: String): Result<List<RunLog>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        if (fid == null || AppGraph.demo) return@runCatching emptyList()
+        val data = writes.logs(fid, 0).opt("data")
+        val rows = (data as? JSONArray) ?: (data as? JSONObject)?.optJSONArray("list") ?: JSONArray()
+        (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.filter { it.optString("automationId") == automationId }.mapNotNull { o ->
+          val id = o.optString("logId").toLongOrNull() ?: return@mapNotNull null
+          RunLog(id, o.optString("name").ifBlank { "Automation" }, logTime(o.optLong("time")), when (o.optInt("result", -1)) { 0 -> true; 1 -> false; else -> null })
+        }
+      }
+    }
+
+  /** Recent runs of one scene (selectSceneLogList, 50 newest, filtered by sceneId). */
+  suspend fun sceneRuns(fid: String?, sceneId: String): Result<List<RunLog>> =
+    withContext(Dispatchers.IO) {
+      runCatching {
+        if (fid == null || AppGraph.demo) return@runCatching emptyList()
+        val data = sceneWrites.logs(fid, 0, 50).opt("data")
+        val rows = (data as? JSONArray) ?: (data as? JSONObject)?.optJSONArray("list") ?: JSONArray()
+        (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }.filter { it.optString("sceneId") == sceneId }.mapNotNull { o ->
+          val id = o.optString("executionId").toLongOrNull() ?: return@mapNotNull null
+          RunLog(id, o.optString("sceneName").ifBlank { "Scene" }, logTime(o.optLong("executionTime")), when (o.optInt("executionResult", -1)) { 1 -> true; 2 -> false; else -> null })
+        }
+      }
+    }
+
+  private fun logTime(v: Long): Long? = v.takeIf { it > 0 }?.let { if (it < 100_000_000_000L) it * 1000 else it }
+
   private suspend fun mutate(id: String, work: () -> Pair<JSONObject?, RoutineResult>): RoutineResult {
     if (_state.value.busyId != null) return RoutineResult.Failed("Please wait", "Another change is still being checked.")
     if (!_state.value.complete)
@@ -243,7 +493,19 @@ class RoutinesStore(context: Context, token: String) : AutoCloseable {
       },
       onFailure = { e ->
         _state.value = _state.value.copy(busyId = null)
-        if (e is RoutineOperations.NotSentException)
+        if (e is TokenSource.SessionExpiredException)
+          // The cloud refused the request on the session alone, so nothing was applied.
+          RoutineResult.Failed(
+            "Nothing was changed",
+            if (e.renewed) "Your Coolhome sign-in was renewed. Try again." else "Your Coolhome sign-in has ended. Sign in again, then retry.",
+          )
+        else if (e is RoutineOperations.NotSentException && e.cause is TokenSource.SessionExpiredException)
+          RoutineResult.Failed(
+            "Nothing was changed",
+            if ((e.cause as TokenSource.SessionExpiredException).renewed) "Your Coolhome sign-in was renewed. Try again."
+            else "Your Coolhome sign-in has ended. Sign in again, then retry.",
+          )
+        else if (e is RoutineOperations.NotSentException)
           RoutineResult.Failed("Nothing was changed", notSentReason(e.message))
         else
           RoutineResult.Failed(
@@ -257,9 +519,10 @@ class RoutinesStore(context: Context, token: String) : AutoCloseable {
   private fun notSentReason(raw: String?): String =
     when {
       raw == null -> "The change wasn't sent. Try again."
-      raw.startsWith("Session expired") -> "Your Coolhome sign-in has expired. Sign out and sign in again, then retry."
+      raw.startsWith("Session expired") -> "Your Coolhome sign-in has ended. Sign in again, then retry."
       raw.contains("changed since inspection") || raw.contains("changed;") || raw.contains("configuration changed") ->
-        "This routine was changed somewhere else (maybe in the Philips app). Refresh, check it, and try again."
+        "This routine was changed somewhere else, for example on another phone. Refresh, check it, and try again."
+      raw.contains("family context") -> "Routines are saved to a home, and this account doesn't have one yet. Add one in Account › Homes & rooms, then try again."
       raw.contains("incomplete") -> "Coolhome didn't return all your routines, so the change wasn't sent. Check your connection and try again."
       else -> "$raw\n\nThe change wasn't sent."
     }
@@ -392,10 +655,16 @@ class RoutinesStore(context: Context, token: String) : AutoCloseable {
         val a = actions.optJSONObject(i) ?: continue
         val props = a.optJSONArray("property")
         if (props == null) {
-          out += ActionLine(a.optString("name", "Action"), emptyList(), if (a.optInt("type") == 1) "Delay" else "Scene or other action")
+          out +=
+            when (a.optInt("type")) {
+              1 -> ActionLine("Wait", emptyList(), delayLabel(a.optInt("delayTime")))
+              4 -> ActionLine("Scene", emptyList(), "Run ${a.optString("name").ifBlank { "a scene" }}")
+              else -> ActionLine(a.optString("name", "Action"), emptyList(), "Scene or other action")
+            }
           continue
         }
-        out += ActionLine(a.optString("name", "Device"), settings(props), null)
+        val name = a.optString("name", "Device")
+        out += ActionLine(if (a.optInt("type") == 3) "$name (group)" else name, settings(props), null)
       }
       return out
     }
@@ -447,6 +716,21 @@ class RoutinesStore(context: Context, token: String) : AutoCloseable {
     }
   }
 }
+
+/** "UTC+03:00" for any stored spelling ("+03:00", "GMT+03:00"); the raw text if it isn't an offset. */
+/** "2 min 30 s" for a delay step's seconds. */
+fun delayLabel(seconds: Int): String {
+  val m = seconds / 60
+  val sec = seconds % 60
+  return "Wait " + listOfNotNull(if (m > 0) "$m min" else null, if (sec > 0 || m == 0) "$sec s" else null).joinToString(" ")
+}
+
+fun zoneLabel(zone: String): String =
+  try {
+    "UTC" + RoutineOperations.offset(zone).id.let { if (it == "Z") "+00:00" else it }
+  } catch (_: Exception) {
+    zone
+  }
 
 fun formatTemp(t: Double): String = if (t == Math.rint(t)) t.toLong().toString() else String.format(java.util.Locale.US, "%.1f", t)
 

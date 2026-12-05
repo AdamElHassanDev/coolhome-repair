@@ -155,9 +155,7 @@ public final class RoutineOperationsOfflineTest {
   }
 
   private static void session(String token) throws Exception {
-    Field f = SessionHolder.class.getDeclaredField("accessToken");
-    f.setAccessible(true);
-    f.set(null, token);
+    SessionHolder.overrideForTest(true, token);
   }
 
   private static JSONObject entry(JSONObject backup) throws Exception {

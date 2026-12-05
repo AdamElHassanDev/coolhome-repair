@@ -12,9 +12,28 @@ import org.json.*;
  * Never retries: a failed request may already have changed a cloud rule.
  */
 public final class QuecAutomationClient implements AutoCloseable {
-  private static final String HOST = "https://iot-api.elboni.net/v2/cep/enduserapi/automation/";
+  private static final String ROOT = "https://iot-api.elboni.net";
+  private static final String HOST = ROOT + "/v2/cep/enduserapi/automation/";
+
+  /** Family device list with groups shown (official FamilyListRepository.getFamilyDeviceList). */
+  private static final String FAMILY_DEVICES = "/v2/family/enduserapi/getFamilyDeviceList";
+
+  /** endpoint → the only HTTP method it may use. Paths starting with "/" are host-relative. */
+  private static final Map<String, String> ALLOWED = new HashMap<>();
+
+  static {
+    ALLOWED.put("save", "POST");
+    ALLOWED.put("edit", "POST");
+    ALLOWED.put("status", "POST");
+    ALLOWED.put("del", "DELETE");
+    ALLOWED.put("test", "POST");
+    ALLOWED.put("ability/published", "GET");
+    ALLOWED.put("getTestAutomation", "GET");
+    ALLOWED.put("log/list", "GET");
+    ALLOWED.put(FAMILY_DEVICES, "GET");
+  }
   private final Set<HttpsURLConnection> active = new HashSet<>();
-  private String token;
+  private TokenSource tokens;
 
   interface ConnectionFactory {
     HttpsURLConnection open(URL url) throws IOException;
@@ -23,17 +42,29 @@ public final class QuecAutomationClient implements AutoCloseable {
   private final ConnectionFactory factory;
 
   public QuecAutomationClient(String token) {
-    this(token, url -> (HttpsURLConnection) url.openConnection());
+    this(source(token), url -> (HttpsURLConnection) url.openConnection());
+  }
+
+  public QuecAutomationClient(TokenSource tokens) {
+    this(tokens, url -> (HttpsURLConnection) url.openConnection());
   }
 
   QuecAutomationClient(String token, ConnectionFactory factory) {
-    if (token == null
-        || token.trim().isEmpty()
-        || token.length() > 16384
-        || token.contains("\r")
-        || token.contains("\n")) throw new IllegalArgumentException("Invalid account session");
-    this.token = token;
+    this(source(token), factory);
+  }
+
+  QuecAutomationClient(TokenSource tokens, ConnectionFactory factory) {
+    if (tokens == null) throw new IllegalArgumentException("Invalid account session");
+    this.tokens = tokens;
     this.factory = factory;
+  }
+
+  private static TokenSource source(String token) {
+    try {
+      return TokenSource.fixed(token);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("Invalid account session");
+    }
   }
 
   public JSONObject create(String fid, JSONObject draft) throws IOException {
@@ -73,6 +104,111 @@ public final class QuecAutomationClient implements AutoCloseable {
     return send("status", "POST", query, body, false);
   }
 
+  /**
+   * Read-only: which properties of a product the automation engine accepts as conditions (type 1)
+   * or actions (type 2). Official IAutomationApi.getPublishedDeviceProperty, GET
+   * automation/ability/published?productKey=&type=; data.conditions / data.actions hold TSL rows.
+   */
+  public JSONObject ability(String productKey, int type) throws IOException {
+    if (type != 1 && type != 2) throw new IllegalArgumentException("Invalid ability type");
+    return send(
+        "ability/published",
+        "GET",
+        "productKey=" + encode(id(productKey)) + "&type=" + type,
+        null,
+        false);
+  }
+
+  /** The rows of an ability response, or null when the product publishes none. */
+  public static JSONArray abilityRows(JSONObject response, int type) {
+    JSONObject data = response == null ? null : response.optJSONObject("data");
+    return data == null ? null : data.optJSONArray(type == 2 ? "actions" : "conditions");
+  }
+
+  /**
+   * Runs the actions once on the real devices without saving (official "Test", IAutomationApi
+   * POST automation/test, body TestRequestModel {fid, actions, timeout}). Explicit user-confirmed
+   * request; never retried. data is the testResultId (Long).
+   */
+  public JSONObject test(String fid, JSONObject draft) throws IOException {
+    try {
+      JSONObject body = testBody(id(fid), draft);
+      return send("test", "POST", "", body.toString(), true);
+    } catch (JSONException e) {
+      throw new IOException("Invalid draft", e);
+    }
+  }
+
+  /** Official AutoEditViewModel.autoTest: timeout 6000 ms (AutoConstants.TEST_ACTION_WAIT_MILL). */
+  public static final long TEST_TIMEOUT_MS = 6000;
+
+  /** Official AutoConstants.TEST_ACTION_REPEAT. */
+  public static final int TEST_REPEAT = 2;
+
+  /**
+   * TestRequestModel(fid, actions, timeout) (AutomateServiceImpl:529; AutoEditViewModel:880 passes
+   * the editor's actions and 6000). The actions run on the real devices, so they pass the same
+   * policy as a new rule.
+   */
+  public static JSONObject testBody(String fid, JSONObject draft) throws JSONException {
+    AutomationActionPolicy.validateAutomationActions(draft, null, true);
+    return new JSONObject()
+        .put("fid", fid)
+        .put("actions", new JSONArray(draft.getJSONArray("actions").toString()))
+        .put("timeout", TEST_TIMEOUT_MS);
+  }
+
+  /** Read-only: GET automation/getTestAutomation?testResultId= (TestAutomationResultModel). */
+  public JSONObject testResult(long testResultId) throws IOException {
+    if (testResultId <= 0) throw new IllegalArgumentException("Invalid test identifier");
+    return send("getTestAutomation", "GET", "testResultId=" + testResultId, null, false);
+  }
+
+  /**
+   * Read-only run history: GET automation/log/list?fid=&lastLogId= (IAutomationApi:48; first page
+   * without lastLogId). Rows are AutoLogDataModel {automationId, logId, name, result, time}.
+   */
+  public JSONObject logs(String fid, long lastLogId) throws IOException {
+    String query = "fid=" + encode(id(fid)) + (lastLogId > 0 ? "&lastLogId=" + lastLogId : "");
+    return send("log/list", "GET", query, null, false);
+  }
+
+  /**
+   * Read-only: the home's devices with groups shown, as the official automation device picker
+   * requests them (FamilyListRepository:152-161, Gson FamilyDevice → query: deviceName "",
+   * fid, isAddOwnerDevice true, isAssociation false, isGroupDeviceShow true, page, pageSize 20).
+   * Rows with a gdid are device groups.
+   */
+  public JSONObject familyDevicesWithGroups(String fid, int page) throws IOException {
+    if (page < 1) throw new IllegalArgumentException("Invalid page");
+    String query =
+        "deviceName=&fid="
+            + encode(id(fid))
+            + "&isAddOwnerDevice=true&isAssociation=false&isGroupDeviceShow=true&page="
+            + page
+            + "&pageSize=20";
+    return send(FAMILY_DEVICES, "GET", query, null, false);
+  }
+
+  /** Device-group rows ({gdid, productKey, deviceName, …}) of a family device list response. */
+  public static List<JSONObject> groupRows(JSONObject response) {
+    List<JSONObject> out = new ArrayList<>();
+    // Same paging envelopes the household reader accepts: data[], or data.list / rows / records.
+    Object d = response == null ? null : response.opt("data");
+    JSONArray list = d instanceof JSONArray ? (JSONArray) d : null;
+    if (d instanceof JSONObject)
+      for (String key : new String[] {"list", "rows", "records"})
+        if (list == null) list = ((JSONObject) d).optJSONArray(key);
+    if (list == null) return out;
+    for (int i = 0; i < list.length(); i++) {
+      JSONObject row = list.optJSONObject(i);
+      if (row == null) continue;
+      String gdid = row.isNull("gdid") ? "" : row.optString("gdid").trim();
+      if (!gdid.isEmpty() && !row.optString("productKey").trim().isEmpty()) out.add(row);
+    }
+    return out;
+  }
+
   public JSONObject delete(String fid, String automationId) throws IOException {
     return send(
         "del",
@@ -107,19 +243,30 @@ public final class QuecAutomationClient implements AutoCloseable {
 
   private JSONObject send(String endpoint, String method, String query, String body, boolean json)
       throws IOException {
-    if (!Arrays.asList("save", "edit", "status", "del").contains(endpoint))
-      throw new IOException("Operation not allowed");
+    if (!method.equals(ALLOWED.get(endpoint))) throw new IOException("Operation not allowed");
     if (Thread.currentThread().isInterrupted())
       throw new IOException("Operation cancelled before submission");
-    HttpsURLConnection c =
-        factory.open(new URL(HOST + endpoint + (query.isEmpty() ? "" : "?" + query)));
+    final TokenSource source;
     synchronized (this) {
-      if (token == null) {
+      if (tokens == null) throw new IOException("Session closed");
+      source = tokens;
+    }
+    final String auth = source.current();
+    if (auth == null) throw new TokenSource.SessionExpiredException(false);
+    TokenSource.validate(auth);
+    HttpsURLConnection c =
+        factory.open(
+            new URL(
+                (endpoint.startsWith("/") ? ROOT : HOST)
+                    + endpoint
+                    + (query.isEmpty() ? "" : "?" + query)));
+    synchronized (this) {
+      if (tokens == null) {
         c.disconnect();
         throw new IOException("Session closed");
       }
       active.add(c);
-      c.setRequestProperty("Authorization", token);
+      c.setRequestProperty("Authorization", auth);
     }
     try {
       c.setRequestMethod(method);
@@ -143,6 +290,10 @@ public final class QuecAutomationClient implements AutoCloseable {
         }
       }
       int status = c.getResponseCode();
+      if (status < 200 || status > 299) {
+        int session = TokenSource.sessionCode(TokenSource.errorEnvelope(c));
+        if (session != 0) throw TokenSource.rejectedWrite(source, auth, session);
+      }
       if (status < 200 || status > 299)
         throw new IOException(
             "Cloud HTTP " + status + ". Outcome unknown; refresh before retrying.");
@@ -159,6 +310,8 @@ public final class QuecAutomationClient implements AutoCloseable {
         }
       }
       JSONObject response = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+      int session = TokenSource.sessionCode(response);
+      if (session != 0) throw TokenSource.rejectedWrite(source, auth, session);
       Object code = response.opt("code");
       if (!(code instanceof Number) || ((Number) code).doubleValue() != 200)
         throw new IOException("Cloud rejected the change; refresh to check current configuration");
@@ -175,7 +328,7 @@ public final class QuecAutomationClient implements AutoCloseable {
 
   @Override
   public synchronized void close() {
-    token = null;
+    tokens = null;
     for (HttpsURLConnection c : active) c.disconnect();
     active.clear();
   }

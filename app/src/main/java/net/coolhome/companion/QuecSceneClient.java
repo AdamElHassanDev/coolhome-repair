@@ -15,7 +15,7 @@ import org.json.*;
 public final class QuecSceneClient implements AutoCloseable {
   private static final String HOST = "https://iot-api.elboni.net/v2/cep/enduserapi/";
   private final Set<HttpsURLConnection> active = new HashSet<>();
-  private String token;
+  private TokenSource tokens;
 
   interface ConnectionFactory {
     HttpsURLConnection open(URL url) throws IOException;
@@ -24,17 +24,29 @@ public final class QuecSceneClient implements AutoCloseable {
   private final ConnectionFactory factory;
 
   public QuecSceneClient(String token) {
-    this(token, url -> (HttpsURLConnection) url.openConnection());
+    this(source(token), url -> (HttpsURLConnection) url.openConnection());
+  }
+
+  public QuecSceneClient(TokenSource tokens) {
+    this(tokens, url -> (HttpsURLConnection) url.openConnection());
   }
 
   QuecSceneClient(String token, ConnectionFactory factory) {
-    if (token == null
-        || token.trim().isEmpty()
-        || token.length() > 16384
-        || token.contains("\r")
-        || token.contains("\n")) throw new IllegalArgumentException("Invalid account session");
-    this.token = token;
+    this(source(token), factory);
+  }
+
+  QuecSceneClient(TokenSource tokens, ConnectionFactory factory) {
+    if (tokens == null) throw new IllegalArgumentException("Invalid account session");
+    this.tokens = tokens;
     this.factory = factory;
+  }
+
+  private static TokenSource source(String token) {
+    try {
+      return TokenSource.fixed(token);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("Invalid account session");
+    }
   }
 
   public JSONObject create(String fid, JSONObject draft) throws IOException {
@@ -83,6 +95,72 @@ public final class QuecSceneClient implements AutoCloseable {
         false);
   }
 
+  /**
+   * Official batchAddCommonScene / batchDeleteCommonScene (SceneRepository:322-372): POST JSON
+   * {fid, sceneIdList}. The scene editor sends one id (CreateSceneViewModel:423-480). data is
+   * {successList, failList}.
+   */
+  public JSONObject favourite(String fid, List<String> sceneIds, boolean on) throws IOException {
+    if (sceneIds == null || sceneIds.isEmpty()) throw new IllegalArgumentException("Choose a scene");
+    try {
+      JSONArray ids = new JSONArray();
+      for (String sceneId : sceneIds) ids.put(id(sceneId));
+      JSONObject body = new JSONObject().put("fid", id(fid)).put("sceneIdList", ids);
+      return send(on ? "batchAddCommonScene" : "batchDeleteCommonScene", "POST", "", body.toString(), true);
+    } catch (JSONException e) {
+      throw new IOException("Invalid request", e);
+    }
+  }
+
+  /**
+   * Read-only: favourite scenes of a home, as the official home page loads them (SceneRepo
+   * getCommonSceneData(1, 10) → GET selectCommonSceneList?fid=&page=&pageSize=;
+   * PhilipschSceneServiceImp:47, SceneRepository:177-185).
+   */
+  public JSONObject commonScenes(String fid, int page, int pageSize) throws IOException {
+    if (page < 1 || pageSize < 1 || pageSize > 100) throw new IllegalArgumentException("Invalid page");
+    return send(
+        "selectCommonSceneList",
+        "GET",
+        "fid=" + encode(id(fid)) + "&page=" + page + "&pageSize=" + pageSize,
+        null,
+        false);
+  }
+
+  /**
+   * Runs a scene draft once on the devices without saving it (official executeTestScene,
+   * SceneRepository:221-237: POST sceneTest, JSON {fid, isCommon, sceneInfo}). The caller must have
+   * validated the draft (SceneDraft.validate) and confirmed with the user. Never retried.
+   */
+  public JSONObject test(String fid, JSONObject draft) throws IOException {
+    try {
+      JSONObject body = new JSONObject();
+      body.put("fid", id(fid));
+      body.put("isCommon", draft.optBoolean("isCommon"));
+      JSONObject info = new JSONObject(draft.getJSONObject("sceneInfo").toString());
+      SceneDraft.validateName(info.getString("name"));
+      body.put("sceneInfo", info);
+      return send("sceneTest", "POST", "", body.toString(), true);
+    } catch (JSONException e) {
+      throw new IOException("Invalid scene draft", e);
+    }
+  }
+
+  /**
+   * Read-only run history: POST form selectSceneLogList {fid, lastExecutionId, limit}
+   * (SceneRepository:251-259). Rows: {sceneId, sceneName, executionId, executionTime,
+   * executionResult}.
+   */
+  public JSONObject logs(String fid, long lastExecutionId, int limit) throws IOException {
+    if (limit < 1 || limit > 100) throw new IllegalArgumentException("Invalid limit");
+    return send(
+        "selectSceneLogList",
+        "POST",
+        "",
+        "fid=" + encode(id(fid)) + "&lastExecutionId=" + Math.max(0, lastExecutionId) + "&limit=" + limit,
+        false);
+  }
+
   private static String id(String value) {
     if (value == null
         || value.isEmpty()
@@ -98,19 +176,41 @@ public final class QuecSceneClient implements AutoCloseable {
 
   private JSONObject send(String endpoint, String method, String query, String body, boolean json)
       throws IOException {
-    if (!Arrays.asList("sceneCreate", "sceneEdit", "sceneDelete", "sceneExecute")
-        .contains(endpoint)) throw new IOException("Operation not allowed");
+    if (!Arrays.asList(
+                "sceneCreate",
+                "sceneEdit",
+                "sceneDelete",
+                "sceneExecute",
+                "sceneTest",
+                "selectSceneLogList",
+                "batchAddCommonScene",
+                "batchDeleteCommonScene",
+                "selectCommonSceneList")
+            .contains(endpoint)
+        || !method.equals(
+            endpoint.equals("sceneDelete")
+                ? "DELETE"
+                : endpoint.equals("selectCommonSceneList") ? "GET" : "POST"))
+      throw new IOException("Operation not allowed");
     if (Thread.currentThread().isInterrupted())
       throw new IOException("Operation cancelled before submission");
+    final TokenSource source;
+    synchronized (this) {
+      if (tokens == null) throw new IOException("Session closed");
+      source = tokens;
+    }
+    final String auth = source.current();
+    if (auth == null) throw new TokenSource.SessionExpiredException(false);
+    TokenSource.validate(auth);
     HttpsURLConnection c =
         factory.open(new URL(HOST + endpoint + (query.isEmpty() ? "" : "?" + query)));
     synchronized (this) {
-      if (token == null) {
+      if (tokens == null) {
         c.disconnect();
         throw new IOException("Session closed");
       }
       active.add(c);
-      c.setRequestProperty("Authorization", token);
+      c.setRequestProperty("Authorization", auth);
     }
     try {
       c.setRequestMethod(method);
@@ -134,6 +234,10 @@ public final class QuecSceneClient implements AutoCloseable {
         }
       }
       int status = c.getResponseCode();
+      if (status < 200 || status > 299) {
+        int session = TokenSource.sessionCode(TokenSource.errorEnvelope(c));
+        if (session != 0) throw TokenSource.rejectedWrite(source, auth, session);
+      }
       if (status < 200 || status > 299)
         throw new IOException(
             "Cloud HTTP " + status + ". Outcome unknown; refresh before retrying.");
@@ -150,6 +254,8 @@ public final class QuecSceneClient implements AutoCloseable {
         }
       }
       JSONObject response = new JSONObject(new String(bytes.toByteArray(), StandardCharsets.UTF_8));
+      int session = TokenSource.sessionCode(response);
+      if (session != 0) throw TokenSource.rejectedWrite(source, auth, session);
       Object code = response.opt("code");
       if (!(code instanceof Number) || ((Number) code).doubleValue() != 200)
         throw new IOException("Cloud rejected the change; refresh to check current configuration");
@@ -166,7 +272,7 @@ public final class QuecSceneClient implements AutoCloseable {
 
   @Override
   public synchronized void close() {
-    token = null;
+    tokens = null;
     for (HttpsURLConnection c : active) c.disconnect();
     active.clear();
   }

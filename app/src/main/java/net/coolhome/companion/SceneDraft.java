@@ -16,7 +16,7 @@ public final class SceneDraft {
     JSONArray actions = rule.getJSONArray("actions"), metadata = new JSONArray();
     Set<String> devices = new HashSet<>();
     Object icon = rule.opt("icon");
-    if (actions.length() == 0) throw new IllegalArgumentException("The template has no actions");
+    if (actions.length() == 0) throw new IllegalArgumentException("This automation has no AC settings to copy");
     for (int i = 0; i < actions.length(); i++) {
       JSONObject source = actions.getJSONObject(i);
       if (source.optInt("type", -1) != 2)
@@ -82,6 +82,142 @@ public final class SceneDraft {
     JSONObject scene = new JSONObject().put("isCommon", false).put("sceneInfo", info);
     validate(scene, schemas);
     return scene;
+  }
+
+  /** First icon of the official scene editor's picker (CreateSceneViewModel.selectedList[0]). */
+  public static final String DEFAULT_ICON =
+      "https://iot.elboni.net/image/quec_enboli_scene_s_1.png";
+
+  /**
+   * An empty manual scene, shaped like CreateSceneActivity.getSceneInfo(): {isCommon, sceneInfo:
+   * {name, icon, metaDataList}}. fid is added by the client. Devices are added with {@link #device}.
+   */
+  public static JSONObject blank(String name, boolean favourite) throws JSONException {
+    return blank(name, favourite, 0);
+  }
+
+  /** The official picker's 20 scene icons: the "selected" variants are what gets saved. */
+  public static String icon(int index) {
+    if (index < 0 || index >= ICON_COUNT) throw new IllegalArgumentException("Unknown scene icon");
+    return "https://iot.elboni.net/image/quec_enboli_scene_s_" + (index + 1) + ".png";
+  }
+
+  /** The unselected variant shown in the picker grid (CreateSceneViewModel.list). */
+  public static String iconPreview(int index) {
+    if (index < 0 || index >= ICON_COUNT) throw new IllegalArgumentException("Unknown scene icon");
+    return "https://iot.elboni.net/image/quec_enboli_scene_" + (index + 1) + ".png";
+  }
+
+  /** CreateSceneViewModel:73-111 lists 20 icons; CreateSceneActivity:266 saves selectedList[index]. */
+  public static final int ICON_COUNT = 20;
+
+  public static JSONObject blank(String name, boolean favourite, int iconIndex) throws JSONException {
+    validateName(name);
+    JSONObject info =
+        new JSONObject()
+            .put("name", name.trim())
+            .put("icon", icon(iconIndex))
+            .put("metaDataList", new JSONArray());
+    return new JSONObject().put("isCommon", favourite).put("sceneInfo", info);
+  }
+
+  /**
+   * One ordinary AC in a scene (QuecMetaDataModel). [settings] are vendor values as strings
+   * (code → value); they pass AutomationActionPolicy.acSettings first, then each is typed and checked
+   * against the product TSL exactly like a converted automation action.
+   */
+  public static JSONObject device(
+      String pk, String dk, String deviceName, JSONObject schema, Map<String, String> settings)
+      throws JSONException {
+    if (pk == null || pk.isEmpty() || dk == null || dk.isEmpty())
+      throw new IllegalArgumentException("Choose an air conditioner");
+    if (schema == null) throw new IllegalArgumentException("Device capability schema is unavailable");
+    Map<String, String> values = AutomationActionPolicy.acSettings(settings);
+    JSONArray actions = new JSONArray();
+    String unit = values.get("temp_unit");
+    for (Map.Entry<String, String> e : values.entrySet()) {
+      JSONObject definition = property(schema, e.getKey());
+      if (definition == null || !"RW".equals(definition.optString("subType")))
+        throw new IllegalArgumentException("This AC doesn't support " + e.getKey());
+      JSONObject action = new JSONObject();
+      for (String key : new String[] {"id", "code", "dataType", "type", "subType", "name"})
+        if (definition.has(key)) action.put(key, definition.get(key));
+      action.put("value", typedValue(definition, e.getValue()));
+      String label = optionName(definition, e.getValue());
+      if (e.getKey().equals("temp_set")) {
+        action.put("unit", "1".equals(unit) ? "°F" : "°C");
+        action.put("subName", e.getValue());
+      } else if (e.getKey().equals("temp_unit")) {
+        action.put("unit", "").put("subName", "");
+      } else if (label != null) action.put("subName", label);
+      actions.put(action);
+    }
+    JSONObject device =
+        new JSONObject()
+            .put("productKey", pk)
+            .put("deviceKey", dk)
+            .put("deviceName", deviceName == null || deviceName.trim().isEmpty() ? "Air conditioner" : deviceName.trim())
+            .put("deviceType", 1)
+            .put("actionList", actions);
+    if (unit != null) device.put("tempUnit", unit);
+    return device;
+  }
+
+  static String optionName(JSONObject definition, String value) {
+    JSONArray options = definition.optJSONArray("specs");
+    if (options != null)
+      for (int i = 0; i < options.length(); i++) {
+        JSONObject option = options.optJSONObject(i);
+        if (option != null && value.equals(option.optString("value"))) return option.optString("name");
+      }
+    return null;
+  }
+
+  /**
+   * Readback check for a scene created from scratch: the cloud may add ids, sort fields or reformat
+   * numbers, so compare meaning (name, favourite, each device's codes and values) rather than JSON.
+   */
+  public static boolean sameMeaning(JSONObject draft, JSONObject observed) throws JSONException {
+    if (observed == null) return false;
+    JSONObject a = draft.getJSONObject("sceneInfo"), b = observed.optJSONObject("sceneInfo");
+    if (b == null || !a.optString("name").trim().equals(b.optString("name").trim())) return false;
+    if (observed.has("isCommon") && draft.optBoolean("isCommon") != observed.optBoolean("isCommon"))
+      return false;
+    JSONArray want = a.getJSONArray("metaDataList"), got = b.optJSONArray("metaDataList");
+    if (got == null || got.length() != want.length()) return false;
+    for (int i = 0; i < want.length(); i++) {
+      JSONObject w = want.getJSONObject(i), g = null;
+      for (int k = 0; k < got.length(); k++) {
+        JSONObject c = got.optJSONObject(k);
+        if (c != null
+            && w.optString("productKey").equals(c.optString("productKey"))
+            && w.optString("deviceKey").equals(c.optString("deviceKey"))) g = c;
+      }
+      if (g == null) return false;
+      JSONArray wa = w.getJSONArray("actionList"), ga = g.optJSONArray("actionList");
+      if (ga == null) return false;
+      for (int p = 0; p < wa.length(); p++) {
+        JSONObject wp = wa.getJSONObject(p);
+        JSONObject gp = null;
+        for (int k = 0; k < ga.length(); k++)
+          if (wp.optString("code").equals(ga.getJSONObject(k).optString("code")))
+            gp = ga.getJSONObject(k);
+        if (gp == null || !sameValue(wp.opt("value"), gp.opt("value"))) return false;
+      }
+    }
+    return true;
+  }
+
+  /** "26" == 26 == 26.0; "true" == true. */
+  public static boolean sameValue(Object a, Object b) {
+    if (a == null || b == null) return a == b;
+    String x = String.valueOf(a).trim(), y = String.valueOf(b).trim();
+    if (x.equals(y)) return true;
+    try {
+      return new BigDecimal(x).compareTo(new BigDecimal(y)) == 0;
+    } catch (NumberFormatException e) {
+      return false;
+    }
   }
 
   public static void validateName(String name) {
