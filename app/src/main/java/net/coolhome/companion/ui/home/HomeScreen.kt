@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -33,6 +34,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,10 +76,18 @@ import net.coolhome.companion.ui.theme.Type
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onDevice: (Device) -> Unit, onRoutines: () -> Unit, onScene: (String) -> Unit) {
+fun HomeScreen(onDevice: (Device) -> Unit, onRoutines: () -> Unit, onScene: (String) -> Unit, onAdd: () -> Unit = {}) {
   val devices by AppGraph.devices.collectAsStateWithLifecycle()
   val routinesStore = AppGraph.routines
   val routines = routinesStore?.state?.collectAsStateWithLifecycle()?.value ?: RoutinesState()
+  val favs by net.coolhome.companion.data.HouseholdStore.favourites.collectAsStateWithLifecycle()
+  var homeFid by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+  LaunchedEffect(devices.updatedAtMs) {
+    runCatching { net.coolhome.companion.data.HouseholdStore.refreshFavourites() }
+    net.coolhome.companion.data.HouseholdStore.homes().onSuccess { i -> homeFid = i.currentFid ?: i.homes.firstOrNull()?.fid }
+  }
+  // Favourite ACs first, as on the official home page; otherwise the cloud's order.
+  val ordered = devices.devices.sortedByDescending { "${it.pk}:${it.dk}" in favs }
   LaunchedEffect(routinesStore) { if (routinesStore != null && routinesStore.state.value.updatedAtMs == 0L) routinesStore.refresh() }
 
   PullToRefreshBox(
@@ -89,20 +99,28 @@ fun HomeScreen(onDevice: (Device) -> Unit, onRoutines: () -> Unit, onScene: (Str
     modifier = Modifier.fillMaxSize().background(Coolhome.colors.page),
   ) {
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(bottom = 120.dp)) {
-      item { ScreenTitle(greeting()) }
+      item {
+        ScreenTitle(greeting(), trailing = {
+          net.coolhome.companion.ui.components.RoundIconButton(androidx.compose.material.icons.Icons.Rounded.Add, "Add an air conditioner", onAdd)
+        })
+      }
       if (devices.error != null && devices.devices.isEmpty())
         item {
           EmptyState(Icons.Rounded.CloudOff, "Can't reach Coolhome", devices.error ?: "", Modifier.padding(horizontal = 16.dp))
         }
       else if (devices.loaded && devices.devices.isEmpty() && !devices.refreshing)
         item {
-          EmptyState(Icons.Rounded.AcUnit, "No air conditioners yet", "Add your AC in the Philips Coolhome app. It will appear here once it's linked to your account.")
+          EmptyState(Icons.Rounded.AcUnit, "No air conditioners yet", "Add your AC over Bluetooth, or accept one someone shared with you.", action = {
+            net.coolhome.companion.ui.components.PrimaryButton("Add an air conditioner", onAdd)
+          })
         }
       else if (!devices.loaded)
         item { Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Coolhome.colors.brand) } }
       if (devices.error != null && devices.devices.isNotEmpty())
         item { Banner("Couldn't refresh the device list. Showing your saved devices.", Coolhome.colors.warn, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
-      items(devices.devices, key = { it.id }) { d ->
+      homeFid?.let { f -> if (devices.devices.isNotEmpty()) item(key = "weather") { net.coolhome.companion.ui.household.WeatherCard(f, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) } }
+      if (devices.devices.isNotEmpty()) item(key = "fav-scenes") { net.coolhome.companion.ui.routines.FavouriteScenesRow(onScene) }
+      items(ordered, key = { it.id }) { d ->
         val controller = remember(d.id) { AppGraph.controller(d) }
         if (controller != null) DeviceCard(d, controller, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { onDevice(d) }
       }
@@ -163,8 +181,19 @@ private fun DeviceCard(d: Device, controller: Ac, modifier: Modifier, onOpen: ()
   val climate = Climates.forMode(mode, power)
   val glow by animateColorAsState(if (Coolhome.colors.dark) climate.glowDark else climate.glowLight, tween(600), label = "g")
   val confirmed = s.isConfirmed("switch")
-  val room = s.room ?: (s.shown("room_temp") as? Number)?.toDouble()
-  val target = s.desiredTarget ?: s.target ?: (s.shown("temp_set") as? Number)?.toDouble()
+  // Both shown in the AC's own unit: room_temp converted like the panel (module 1269).
+  val room = s.shownRoom
+  val target = s.desiredTarget ?: s.shownTarget
+  val curves by net.coolhome.companion.data.AppGraph.sleepCurves.collectAsStateWithLifecycle()
+  val timers by net.coolhome.companion.data.AppGraph.timerCache.collectAsStateWithLifecycle()
+  val activity = remember(s, curves, timers) { net.coolhome.companion.ui.device.activityText(s, d.id, curves[d.id]?.firstOrNull { it.enabled }) }
+  androidx.compose.runtime.LaunchedEffect(d.id) {
+    while (true) {
+      net.coolhome.companion.data.AppGraph.loadTimerCache(d)
+      if (net.coolhome.companion.data.AppGraph.timerCache.value[d.id]?.any { it.enabled } != true) break
+      kotlinx.coroutines.delay(60_000)
+    }
+  }
 
   Column(
     modifier
@@ -178,10 +207,14 @@ private fun DeviceCard(d: Device, controller: Ac, modifier: Modifier, onOpen: ()
     Row(verticalAlignment = Alignment.Top) {
       Column(Modifier.weight(1f)) {
         Text(d.name, style = Type.title, color = Coolhome.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val rooms by net.coolhome.companion.data.HouseholdStore.deviceRooms.collectAsStateWithLifecycle()
+        rooms[d.id]?.let { Text(it, style = Type.caption, color = Coolhome.colors.inkSoft) }
         Spacer(Modifier.height(6.dp))
         LinkBadge(s.link)
       }
-      QuickPower(power, confirmed, s.supported("switch"), s.pending("switch") != null, climate.accent) { controller.toggle("switch") }
+      androidx.compose.runtime.LaunchedEffect(d.id) { net.coolhome.companion.data.AppGraph.loadSleepCurves(d) }
+      val confirmPower = net.coolhome.companion.ui.device.rememberPowerToggle(s, controller)
+      QuickPower(power, confirmed, s.supported("switch"), s.pending("switch") != null, climate.accent) { confirmPower() }
     }
     Spacer(Modifier.height(26.dp))
     Row(verticalAlignment = Alignment.Bottom) {
@@ -199,6 +232,11 @@ private fun DeviceCard(d: Device, controller: Ac, modifier: Modifier, onOpen: ()
         Text(target?.let { "Set to ${formatTemp(it)}°" } ?: "Target unknown", style = Type.caption, color = Coolhome.colors.inkSoft)
       }
     }
+    if (activity != null) {
+      Spacer(Modifier.height(10.dp))
+      Text(activity, style = Type.caption, color = Coolhome.colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+    net.coolhome.companion.ui.device.FaultBanner(s, Modifier.padding(top = 12.dp))
   }
 }
 
