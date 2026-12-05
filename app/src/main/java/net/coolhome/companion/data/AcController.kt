@@ -427,7 +427,8 @@ class AcController(
     live = active
     repository.active(active)
     // active(false) resets the repository without publishing; never keep showing it as live.
-    if (!active) _state.value = _state.value.copyWith(live = false)
+    // Shown as live (Connecting…) straight away on resume, not as paused until the first event.
+    _state.value = _state.value.copyWith(live = active)
   }
 
   override fun refresh() = repository.refresh()

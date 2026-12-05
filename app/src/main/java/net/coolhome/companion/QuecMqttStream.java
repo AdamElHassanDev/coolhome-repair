@@ -41,6 +41,8 @@ public final class QuecMqttStream implements Closeable {
           .build();
   private volatile WebSocket socket;
   private volatile boolean closed, authenticated, subscribed;
+  /** Set only when there is no session token at all: retrying can't help, signing in can. */
+  private volatile boolean terminal;
   private boolean started;
   private long generation;
   private int failures;
@@ -84,6 +86,39 @@ public final class QuecMqttStream implements Closeable {
         && value.indexOf('\n') < 0
         && value.indexOf('\r') < 0
         && value.indexOf('\0') < 0;
+  }
+
+  /** Logged in and subscribed to the AC's topic. */
+  public boolean isConnected() {
+    return !closed && authenticated && subscribed;
+  }
+
+  /** True when the stream has stopped for good (no session); the owner should rebuild it. */
+  public boolean isTerminal() {
+    return terminal;
+  }
+
+  /**
+   * Skips any backoff wait and reconnects now (foreground, network change, user refresh). Does
+   * nothing while the stream is connected.
+   */
+  public void reconnectNow() {
+    queue(
+        () -> {
+          synchronized (this) {
+            if (closed || terminal || (authenticated && subscribed)) return;
+            ++generation;
+            cancel(retry);
+            cancel(deadline);
+            cancel(ping);
+            if (socket != null) {
+              socket.cancel();
+              socket = null;
+            }
+            failures = 0;
+            connect();
+          }
+        });
   }
 
   public synchronized void start() {
@@ -134,6 +169,7 @@ public final class QuecMqttStream implements Closeable {
                         TokenSource source = tokens;
                         token = source == null ? null : source.current();
                         if (!valid(token, 16384)) {
+                          terminal = true;
                           fail(g, "Session expired. Sign in again.", false);
                           return;
                         }
@@ -146,10 +182,10 @@ public final class QuecMqttStream implements Closeable {
                         if (!ws.send(
                             ByteString.of(
                                 connectPacket(
-                                    "qu_" + uid + "_" + System.currentTimeMillis(), token))))
+                                    "qu_" + uid + "_" + System.currentTimeMillis() + java.util.concurrent.ThreadLocalRandom.current().nextInt(1000), token))))
                           fail(g, "Cloud MQTT login could not be sent", true);
                       } catch (IOException e) {
-                        fail(g, "Cloud MQTT login could not be encoded", false);
+                        fail(g, "Cloud MQTT login could not be encoded", true);
                       }
                     });
               }
@@ -230,7 +266,7 @@ public final class QuecMqttStream implements Closeable {
     try {
       if (type == 2) {
         if (header != 0x20 || body.length != 2) {
-          fail(g, "Malformed MQTT login response", false);
+          fail(g, "Malformed MQTT login response", true);
           return;
         }
         int code = body[1] & 255;
@@ -239,12 +275,11 @@ public final class QuecMqttStream implements Closeable {
           return;
         }
         if (code != 0) {
-          fail(g, "Cloud MQTT login rejected (code " + code + ")", false);
+          fail(g, "Cloud MQTT login rejected (code " + code + ")", true);
           return;
         }
         if (authenticated) return;
         authenticated = true;
-        failures = 0;
         tokenRejections = 0;
         cloud(true);
         cancel(deadline);
@@ -267,24 +302,26 @@ public final class QuecMqttStream implements Closeable {
                   if (!send(new byte[] {(byte) 0xc0, 0}))
                     fail(g, "Cloud MQTT heartbeat unavailable", true);
                 },
-                30,
-                30,
+                20,
+                20,
                 TimeUnit.SECONDS);
       } else if (type == 9) {
         if (body.length < 3 || u16(body, 0) != 1) {
-          fail(g, "Invalid MQTT subscription response", false);
+          fail(g, "Invalid MQTT subscription response", true);
           return;
         }
         for (int i = 2; i < body.length; i++)
           if ((body[i] & 255) > 2) {
-            fail(g, "Device MQTT subscription rejected", false);
+            fail(g, "Device MQTT subscription rejected", true);
             return;
           }
         if (body.length != 9) {
-          fail(g, "Incomplete MQTT subscription response", false);
+          fail(g, "Incomplete MQTT subscription response", true);
           return;
         }
         subscribed = true;
+        // Backoff resets only once the stream is fully usable (login and subscription).
+        failures = 0;
         cancel(deadline);
         JSONObject d = new JSONObject().put("productKey", pk).put("deviceKey", dk).put("code", 1);
         message(new JSONObject().put("cmd", "subscribe_resp").put("data", new JSONArray().put(d)));
@@ -396,7 +433,7 @@ public final class QuecMqttStream implements Closeable {
     if (!current(g)) return;
     final String rejected = sentToken;
     if (++tokenRejections > MAX_TOKEN_REJECTIONS) {
-      fail(g, "Cloud MQTT login rejected (code 5). Sign in again if this persists.", false);
+      fail(g, "Cloud MQTT login rejected (code 5) · retrying", true);
       return;
     }
     fail(g, "Cloud MQTT session expired · renewing", false);

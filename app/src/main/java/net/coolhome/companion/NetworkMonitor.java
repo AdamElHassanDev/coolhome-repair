@@ -15,13 +15,16 @@ import java.util.Objects;
 public final class NetworkMonitor implements AutoCloseable {
   public interface Listener {
     void onNetwork(boolean available);
+
+    /** A different working network took over (e.g. Wi-Fi to mobile); sockets on the old one die. */
+    default void onSwitched() {}
   }
 
   private final ConnectivityManager manager;
   private final Listener listener;
   private final Object lock = new Object(), notificationLock = new Object();
   private ConnectivityManager.NetworkCallback callback;
-  private Network current;
+  private Network current, lastValidated;
   private boolean started, registered;
   private Boolean lastAvailable;
   private long generation, stateVersion;
@@ -49,24 +52,32 @@ public final class NetworkMonitor implements AutoCloseable {
           new ConnectivityManager.NetworkCallback() {
             @Override
             public void onAvailable(Network network) {
-              final long version;
               synchronized (lock) {
                 if (!active(epoch) || network.equals(current)) return;
                 current = network;
-                version = ++stateVersion;
               }
-              // Validation is supplied by onCapabilitiesChanged, not inferred from a link.
-              publish(epoch, version, false);
+              // Validation comes from onCapabilitiesChanged. A new default network is not reported
+              // as "offline" in between: during a Wi-Fi/mobile handover the phone is still online.
             }
 
             @Override
             public void onCapabilitiesChanged(Network network, NetworkCapabilities capabilities) {
               final long version;
+              final boolean ok = validated(capabilities);
+              boolean switched = false;
               synchronized (lock) {
                 if (!active(epoch) || !network.equals(current)) return;
                 version = ++stateVersion;
+                if (ok) {
+                  switched = lastValidated != null && !network.equals(lastValidated);
+                  lastValidated = network;
+                }
               }
-              publish(epoch, version, validated(capabilities));
+              publish(epoch, version, ok);
+              if (switched)
+                synchronized (notificationLock) {
+                  if (active(epoch)) listener.onSwitched();
+                }
             }
 
             @Override
@@ -91,16 +102,19 @@ public final class NetworkMonitor implements AutoCloseable {
               publish(epoch, version, false);
             }
           };
-      boolean available = false;
+      boolean available = manager == null;
       if (manager != null) {
         try {
           manager.registerDefaultNetworkCallback(callback);
           registered = true;
           current = manager.getActiveNetwork();
           available = current != null && validated(manager.getNetworkCapabilities(current));
+          if (available) lastValidated = current;
         } catch (SecurityException | IllegalArgumentException e) {
-          // No permission or route information: keep availability unknown/unavailable.
+          // No route information: assume online and let the connection itself find out, rather
+          // than blocking the app forever.
           current = null;
+          available = true;
         }
       }
       initial = available;

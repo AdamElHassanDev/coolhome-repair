@@ -171,12 +171,19 @@ public final class DeviceRepository implements AutoCloseable {
     network =
         new NetworkMonitor(
             context,
-            available -> {
-              if (!available) {
-                reads.cancelRequests();
-                writes.cancelRequests();
+            new NetworkMonitor.Listener() {
+              public void onNetwork(boolean available) {
+                if (!available) {
+                  reads.cancelRequests();
+                  writes.cancelRequests();
+                }
+                queue(() -> networkChanged(available));
               }
-              queue(() -> networkChanged(available));
+
+              public void onSwitched() {
+                // The old socket is bound to the network that just went away.
+                queue(() -> reconnect(true));
+              }
             });
     work.execute(this::initialize);
     network.start();
@@ -187,7 +194,37 @@ public final class DeviceRepository implements AutoCloseable {
     if (closed || !active || !routeAvailable || events != null) return;
     if (initializationRetry != null) initializationRetry.cancel(false);
     try {
-      profile = ModelProfile.fromTsl(reads.tsl(pk));
+      if (profile == null) loadProfile();
+      if (uid == null) uid = reads.userInfo().getJSONObject("data").getString("uid");
+      openStream();
+      initialFailures = 0;
+    } catch (Exception e) {
+      message = "Device refresh unavailable: " + safe(e);
+      publish();
+      if (!closed && active && routeAvailable) {
+        initialFailures = Math.min(5, initialFailures + 1);
+        initializationRetry =
+            work.schedule(this::initialize, Math.min(30, 1 << initialFailures), TimeUnit.SECONDS);
+      }
+    }
+  }
+
+  private String uid;
+
+  /** Model schema plus the cloud's cached values. All or nothing: a failure leaves no profile. */
+  private void loadProfile() throws Exception {
+    try {
+      loadProfileSteps();
+    } catch (Exception e) {
+      profile = null;
+      throw e;
+    }
+  }
+
+  private void loadProfileSteps() throws Exception {
+    {
+      ModelProfile loaded = ModelProfile.fromTsl(reads.tsl(pk));
+      profile = loaded;
       if (PANEL_PRODUCT.equals(pk)) {
         Set<String> panel = new LinkedHashSet<>();
         for (String code : PANEL_BOOL) {
@@ -215,9 +252,12 @@ public final class DeviceRepository implements AutoCloseable {
       for (ModelProfile.Observation o : cache.values())
         if (o.valid)
           store.restoreCache(id, Collections.singletonMap(o.code, o.value), o.reportedAtMs);
-      JSONObject user = reads.userInfo().getJSONObject("data");
-      String uid = user.getString("uid");
-      message = "Connecting to device feedback…";
+    }
+  }
+
+  private void openStream() {
+    {
+      message = "Connecting…";
       publish();
       final long stream = ++streamGeneration;
       events =
@@ -234,6 +274,7 @@ public final class DeviceRepository implements AutoCloseable {
                         store.setCloud(
                             connected ? StateStore.Cloud.CONNECTED : StateStore.Cloud.DISCONNECTED);
                         if (connected) {
+                          lastReadAt = 0;
                           pendingReads.clear();
                           readIssued.clear();
                           session = store.beginSession(id);
@@ -249,7 +290,7 @@ public final class DeviceRepository implements AutoCloseable {
                           dispatchJobs.clear();
                           session = store.beginSession(id);
                           ready = false;
-                          message = "Cloud connection lost · last-known state only";
+                          message = "Cloud connection lost · reconnecting";
                         }
                         publish();
                       });
@@ -271,16 +312,7 @@ public final class DeviceRepository implements AutoCloseable {
                       });
                 }
               });
-      initialFailures = 0;
       events.start();
-    } catch (Exception e) {
-      message = "Device refresh unavailable: " + safe(e);
-      publish();
-      if (!closed && active && routeAvailable) {
-        initialFailures = Math.min(5, initialFailures + 1);
-        initializationRetry =
-            work.schedule(this::initialize, Math.min(30, 1 << initialFailures), TimeUnit.SECONDS);
-      }
     }
   }
 
@@ -303,7 +335,8 @@ public final class DeviceRepository implements AutoCloseable {
       message = "Phone network unavailable · AC state unknown";
       if (active) publish();
     } else if (active && events == null) {
-      message = "Network restored · refreshing AC feedback";
+      store.setCloud(StateStore.Cloud.UNKNOWN);
+      message = "Network restored · reconnecting";
       publish();
       initialize();
     }
@@ -398,6 +431,8 @@ public final class DeviceRepository implements AutoCloseable {
   private void event(JSONObject envelope) {
     try {
       if ("subscribe_resp".equals(envelope.optString("cmd"))) {
+        subscribedAt = SystemClock.elapsedRealtime();
+        lastReadAt = 0;
         requestRead();
         return;
       }
@@ -498,6 +533,7 @@ public final class DeviceRepository implements AutoCloseable {
           id, session, ++revision, values, f.timestamp, true, StateStore.Evidence.DEVICE_REPORTED);
 
       ready = true;
+      lastReportAt = SystemClock.elapsedRealtime();
       message = "AC feedback received";
       publish();
     } catch (Exception e) {
@@ -672,11 +708,90 @@ public final class DeviceRepository implements AutoCloseable {
     // Partial room-temperature reports must not defer refresh of unchanged control properties.
     if (active && SystemClock.elapsedRealtime() - lastReadAt >= (pending ? 2000 : 60000))
       requestRead();
+    supervise();
     if (active) publish();
   }
 
+  private long lastReportAt, subscribedAt, lastKickAt, terminalAt;
+
+  /**
+   * Keeps the link healthy without the user leaving the app: rebuilds a stream that stopped,
+   * asks a freshly connected AC for its state on a short ladder, and re-asks an AC that went
+   * quiet. Never resends a command.
+   */
+  private void supervise() {
+    if (closed || !active || !routeAvailable) return;
+    long now = SystemClock.elapsedRealtime();
+    if (events != null && events.isTerminal()) {
+      ++streamGeneration;
+      events.close();
+      events = null;
+      terminalAt = now;
+      store.setCloud(StateStore.Cloud.DISCONNECTED);
+      message = "Session expired · sign in again";
+      publish();
+      return;
+    }
+    if (events == null) {
+      boolean waiting = initializationRetry != null && !initializationRetry.isDone();
+      // After a lost session, try again at most every 30 s (a sign-in elsewhere may fix it).
+      if (!waiting && now - terminalAt > 30000) initialize();
+      return;
+    }
+    if (!events.isConnected()) return; // the stream's own backoff, or a kick, reconnects it
+    boolean heard = lastReportAt > subscribedAt;
+    if (!heard) {
+      // Just connected: ask at once (subscribe), then every 3 s for 20 s, then every 20 s.
+      long gap = now - subscribedAt < 20000 ? 3000 : 20000;
+      if (now - lastReadAt >= gap) {
+        lastReadAt = 0;
+        requestRead();
+      }
+    } else if (now - lastReportAt > 75000 && now - lastReadAt >= 15000) {
+      // Gone quiet: ask again before its values go stale (90 s).
+      lastReadAt = 0;
+      requestRead();
+    }
+  }
+
+  /**
+   * Reconnect now if not connected, else read now. Used by screen entry, Refresh/Retry, taps while
+   * not live and network switches. [force] also replaces a connected stream (new network).
+   */
+  private void reconnect(boolean force) {
+    if (closed || !active || !routeAvailable) return;
+    long now = SystemClock.elapsedRealtime();
+    if (!force && now - lastKickAt < 2000) return;
+    lastKickAt = now;
+    if (events != null && (force || events.isTerminal())) {
+      ++streamGeneration;
+      events.close();
+      events = null;
+      store.setCloud(StateStore.Cloud.UNKNOWN);
+      session = store.beginSession(id);
+      ready = false;
+      desired.clear();
+      pendingReads.clear();
+      readIssued.clear();
+      for (ScheduledFuture<?> job : dispatchJobs.values()) job.cancel(false);
+      dispatchJobs.clear();
+    }
+    if (events == null) {
+      if (initializationRetry != null) initializationRetry.cancel(false);
+      initialFailures = 0;
+      terminalAt = 0;
+      message = "Connecting…";
+      publish();
+      initialize();
+    } else if (events.isConnected()) {
+      lastReadAt = 0;
+      requestRead();
+    } else events.reconnectNow();
+  }
+
+  /** Reconnects now if the link is down, otherwise asks the AC for its state now. */
   public void refresh() {
-    queue(this::requestRead);
+    queue(() -> reconnect(false));
   }
 
   public void command(String code, Object value) {
@@ -684,6 +799,9 @@ public final class DeviceRepository implements AutoCloseable {
     if (code == null || value == null)
       throw new IllegalArgumentException("A setting value is required");
     desired.put(code, value);
+    // Not live: nudge the link back now. The command itself still waits for real feedback and is
+    // never queued for later.
+    if (events == null || !events.isConnected() || !ready) queue(() -> reconnect(false));
     queue(() -> scheduleDispatch(code, 160));
   }
 
@@ -947,7 +1065,11 @@ public final class DeviceRepository implements AutoCloseable {
         () -> {
           active = value;
           if (value) {
-            if (events == null) initialize();
+            if (events == null) {
+              store.setCloud(StateStore.Cloud.UNKNOWN);
+              message = "Connecting…";
+              initialize();
+            }
             else {
               lastReadAt = 0;
               requestRead();
