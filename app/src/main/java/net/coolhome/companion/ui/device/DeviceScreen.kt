@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -177,6 +179,7 @@ fun DeviceScreen(controller: Ac, name: String, onBack: () -> Unit, onSchedules: 
         else -> {}
       }
   }
+  LaunchedEffect(controller.id) { controller.refresh() }
   val gate = rememberCurveGate(controller, device, running) { notice = it }
   var renaming by remember { mutableStateOf(false) }
   val colors = Coolhome.colors
@@ -192,7 +195,7 @@ fun DeviceScreen(controller: Ac, name: String, onBack: () -> Unit, onSchedules: 
       TopBar(name, s.link, power, accent, s, controller, onBack) { renaming = true }
       Hero(s, controller, accent, preview, gate) { preview = it }
       ActivityLine(s, controller.id, running)
-      StatusLine(s)
+      StatusLine(s) { controller.refresh() }
       FaultBanner(s, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { showFaults = true }
       if (running != null && device != null)
         Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(Radii.control).background(colors.surface).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -212,24 +215,30 @@ fun DeviceScreen(controller: Ac, name: String, onBack: () -> Unit, onSchedules: 
           })
         }
       Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+        // Everyday controls first, then scheduling, then upkeep, readings and device info.
         ModeSection(s, controller, accent, gate)
         FanSection(s, controller, accent, gate)
+        AirflowSection(s, controller, accent)
         FeatureGrid(s, controller, accent, gate, running != null) { showCurves = true }
+        CountdownSection(s, controller, accent)
+        Column {
+          SectionLabel("Timers & schedules")
+          Group {
+            ListRow("Timers", subtitle = "Turn this AC on or off at set times", icon = Icons.Rounded.Timer, onClick = { showTimers = true }, enabled = device != null)
+            GroupDivider()
+            ListRow("Sleep curves", subtitle = running?.let { "Running: ${it.name}" } ?: "Set the temperature hour by hour through the night", icon = Icons.Rounded.Bedtime, onClick = { showCurves = true }, enabled = device != null)
+            GroupDivider()
+            ListRow("Automations", subtitle = "Change any setting at set times, even only if it's already on", icon = Icons.Rounded.Schedule, onClick = onSchedules)
+          }
+        }
         CareSection(s, controller, accent)
         ExtraSection(s, controller, accent)
-        AirflowSection(s, controller, accent)
-        CountdownSection(s, controller, accent)
-        EnergySection(s, accent)
         MoreSettingsSection(s, controller, accent)
+        EnergySection(s, accent)
         Column {
+          SectionLabel("This AC")
           Group {
-            ListRow("Timers", subtitle = "Turn on or off at set times", icon = Icons.Rounded.Timer, onClick = { showTimers = true }, enabled = device != null)
-            GroupDivider()
             ListRow("Alarms", subtitle = if (s.faults.isEmpty()) "Faults the AC reports, and their history" else "${s.faults.size} raised now", icon = Icons.Rounded.ErrorOutline, onClick = { showFaults = true })
-            GroupDivider()
-            ListRow("Sleep curves", subtitle = running?.let { "Running: ${it.name}" } ?: "Hour-by-hour temperature through the night", icon = Icons.Rounded.Bedtime, onClick = { showCurves = true }, enabled = device != null)
-            GroupDivider()
-            ListRow("Schedules", subtitle = "Routines that change any setting at set times", icon = Icons.Rounded.Schedule, onClick = onSchedules)
             GroupDivider()
             ListRow("Name", subtitle = name, icon = Icons.Rounded.Edit, onClick = { renaming = true })
             GroupDivider()
@@ -294,7 +303,7 @@ private fun ActivityLine(s: AcState, deviceId: String, running: net.coolhome.com
   val timers by AppGraph.timerCache.collectAsStateWithLifecycle()
   val text = remember(s, running, timers) { activityText(s, deviceId, running) }
   Box(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
-    if (text != null) Text(text, style = Type.captionStrong, color = Coolhome.colors.inkSoft, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    if (text != null) Text(text, style = Type.captionStrong, color = Coolhome.colors.inkSoft, textAlign = TextAlign.Center)
   }
 }
 
@@ -303,7 +312,7 @@ private fun TopBar(name: String, link: Link, power: Boolean?, accent: Color, s: 
   Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
     RoundIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
     Column(Modifier.weight(1f).padding(horizontal = 14.dp).pressable(haptic = false, onClick = onRename)) {
-      Text(name, style = Type.headline, color = Coolhome.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(name, style = Type.headline, color = Coolhome.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
       Spacer(Modifier.height(3.dp))
       LinkBadge(link)
     }
@@ -383,18 +392,18 @@ private fun CareSection(s: AcState, controller: Ac, accent: Color) {
   val features =
     codes.map {
       when (it) {
-        "health" -> Feature(it, "Health", Icons.Rounded.HealthAndSafety, if (on) "Cleaner air" else "AC on only")
-        "dry" -> Feature(it, "Dry", Icons.Rounded.WaterDrop, if (on && (mode == "1" || mode == "3")) "Dries the coil" else "Cool or Dry mode")
-        "heat" -> Feature(it, "Aux heat", Icons.Rounded.WbSunny, if (on && mode == "2") "Extra heating" else "Heat mode only")
-        "cleaning" -> Feature(it, "Self-clean", Icons.Rounded.CleaningServices, if (on) "AC off only" else "About 35 min")
-        else -> Feature(it, "57 °C sterilise", Icons.Rounded.LocalFireDepartment, if (on) "AC off only" else "About 35 min")
+        "health" -> Feature(it, "Health", Icons.Rounded.HealthAndSafety, if (on) "Freshens the air" else "Turn the AC on")
+        "dry" -> Feature(it, "Coil dry", Icons.Rounded.WaterDrop, if (on && (mode == "1" || mode == "3")) "Stops damp smells" else "Cool or Dry mode")
+        "heat" -> Feature(it, "Aux heat", Icons.Rounded.WbSunny, if (on && mode == "2") "Extra heater boost" else "Heat mode only")
+        "cleaning" -> Feature(it, "Self-clean", Icons.Rounded.CleaningServices, if (on) "Turn the AC off first" else "Cleans the coil · ~35 min")
+        else -> Feature(it, "57 °C sterilise", Icons.Rounded.LocalFireDepartment, if (on) "Turn the AC off first" else "Kills germs · ~35 min")
       }
     }
   Column {
-    SectionLabel("Care")
+    HelpLabel("Care & cleaning", CARE_HELP)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       features.chunked(2).forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           row.forEach { f ->
             val blocked =
               when (f.code) {
@@ -517,7 +526,7 @@ private fun ExtraSection(s: AcState, controller: Ac, accent: Color) {
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       extras.map { Feature(it, extraName(it, p.properties[it]?.name ?: it), Icons.Rounded.Tune, if (it in custom) "AC on only" else "Reported by your AC") }.chunked(2).forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           row.forEach { f ->
             FeatureTile(
               f,
@@ -722,7 +731,7 @@ private fun StepButton(icon: ImageVector, description: String, enabled: Boolean,
 
 /** One line of truthful status: what is pending, what failed, or when the AC last confirmed. */
 @Composable
-private fun StatusLine(s: AcState) {
+private fun StatusLine(s: AcState, onRetry: () -> Unit) {
   var now by remember { mutableStateOf(System.currentTimeMillis()) }
   androidx.compose.runtime.LaunchedEffect(Unit) {
     while (true) {
@@ -737,16 +746,23 @@ private fun StatusLine(s: AcState) {
       failure != null -> (failure.error ?: "The AC didn't confirm the last change.") to Coolhome.colors.danger
       pendingCount > 1 -> "Applying $pendingCount settings…" to Coolhome.colors.inkSoft
       pendingCount == 1 || s.targetQueued -> "Waiting for the AC to confirm…" to Coolhome.colors.inkSoft
-      s.link == Link.NoNetwork -> "Your phone is offline. Showing the last confirmed state." to Coolhome.colors.inkSoft
-      s.link == Link.CloudDown -> "Can't reach Coolhome right now. Retrying…" to Coolhome.colors.inkSoft
+      s.message.startsWith("Session expired") -> "Your session expired. Sign in again from Account." to Coolhome.colors.danger
+      s.link == Link.NoNetwork -> "Your phone is offline${lastText(s)}." to Coolhome.colors.inkSoft
+      s.link == Link.Connecting || (s.link == Link.Paused && s.live) -> "Connecting to your AC…" to Coolhome.colors.inkSoft
+      s.link == Link.CloudDown -> "Reconnecting to Coolhome…${lastText(s)}" to Coolhome.colors.inkSoft
       s.link == Link.AcOffline -> "The AC is offline. Check its power and Wi-Fi." to Coolhome.colors.inkSoft
-      s.link == Link.Awaiting -> "Connected. Waiting for the AC to report…" to Coolhome.colors.inkSoft
+      s.link == Link.Awaiting -> "Connected · waiting for the AC to answer…" to Coolhome.colors.inkSoft
       s.lastConfirmedAtMs > 0 && s.live -> "Confirmed by the AC ${ago(now, s.lastConfirmedAtMs)}" to Coolhome.colors.inkFaint
       s.lastKnown != null -> "Last confirmed at ${clock(s.lastKnown.atMs)}" to Coolhome.colors.inkFaint
       else -> "" to Coolhome.colors.inkFaint
     }
-  Box(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
-    if (failure != null)
+  // Retry is offered whenever the link isn't live; it reconnects or re-asks the AC right away.
+  val retry = failure == null && pendingCount == 0 && s.link in setOf(Link.CloudDown, Link.AcOffline, Link.Awaiting)
+  Column(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+    if (retry) {
+      Text(text, style = Type.caption, color = color, textAlign = TextAlign.Center)
+      Text("Retry now", style = Type.captionStrong, color = Coolhome.colors.brand, modifier = Modifier.padding(top = 2.dp).clip(Radii.pill).pressable(role = Role.Button, onClick = onRetry).padding(horizontal = 12.dp, vertical = 6.dp))
+    } else if (failure != null)
       Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.ErrorOutline, null, tint = color, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))
@@ -755,6 +771,8 @@ private fun StatusLine(s: AcState) {
     else Text(text, style = Type.caption, color = color, textAlign = TextAlign.Center, maxLines = 2)
   }
 }
+
+private fun lastText(s: AcState): String = s.lastKnown?.let { " · last confirmed ${clock(it.atMs)}" } ?: ""
 
 private fun ago(now: Long, at: Long): String {
   val sec = ((now - at) / 1000).coerceAtLeast(0)
@@ -771,7 +789,7 @@ private fun ago(now: Long, at: Long): String {
 private fun ModeSection(s: AcState, controller: Ac, accent: Color, gate: (() -> Unit) -> Unit) {
   val opts = s.options("mode").ifEmpty { listOf("0" to "Auto", "1" to "Cool", "2" to "Heat", "3" to "Dry", "4" to "Fan") }
   Column {
-    SectionLabel("Mode")
+    HelpLabel("Mode", MODE_HELP)
     Segmented(
       options = opts.map { (k, _) -> Seg(k, AcState.friendly("mode", k) ?: s.label("mode", k), modeIcon(k)) },
       selected = s.value("mode")?.toString() ?: s.shown("mode")?.toString(),
@@ -792,7 +810,7 @@ private fun FanSection(s: AcState, controller: Ac, accent: Color, gate: (() -> U
   val locked = mode == "3" || eco
   val opts = s.options("fan_speed").ifEmpty { listOf("0" to "Auto", "1" to "Low", "3" to "Medium", "5" to "High") }
   Column {
-    SectionLabel("Fan speed", trailing = { if (locked && s.controllable) Text(if (eco) "Fan speed can't be set in Eco" else "Automatic in Dry", style = Type.caption, color = Coolhome.colors.inkFaint) })
+    HelpLabel("Fan speed", FAN_HELP, note = if (locked && s.controllable) (if (eco) "Automatic in Eco" else "Automatic in Dry") else null)
     Segmented(
       // Panel constants (805): FAN_MID_LOW 2 and FAN_MID_HIGH 4 exist for five-speed models.
       options = opts.map { (k, _) -> Seg(k, AcState.friendly("fan_speed", k) ?: s.label("fan_speed", k), null, bars = fanBars(k, five = opts.any { it.first == "2" || it.first == "4" })) },
@@ -827,18 +845,18 @@ private fun FeatureGrid(s: AcState, controller: Ac, accent: Color, gate: (() -> 
   val on = s.power == true
   val features =
     listOf(
-      Feature("eco", "Eco", Icons.Rounded.EnergySavingsLeaf, if (mode != "1") "Cool mode only" else "${formatTemp(s.targetShown(27.0))}° · auto fan"),
-      Feature("sleep", "Sleep", Icons.Rounded.Bedtime, if (curveRunning) "Sleep curve running" else if (mode == "0" || mode == "4") "Not in Auto or Fan" else "Gentle overnight"),
-      Feature("strong_wind_switch", "Turbo", Icons.Rounded.Bolt, if (eco) "Off during Eco" else if (mode == "0") "Not in Auto" else "Fastest cooling"),
-      Feature("silent_wind_switch", "Quiet", Icons.Rounded.VolumeOff, if (eco) "Off during Eco" else if (mode == "0") "Not in Auto" else "Lower fan noise"),
-      Feature("display", "Display light", Icons.Rounded.Lightbulb, "Indoor unit screen"),
+      Feature("eco", "Eco", Icons.Rounded.EnergySavingsLeaf, if (!on) "Turn the AC on" else if (mode != "1") "Cool mode only" else "Saves energy · ${formatTemp(s.targetShown(27.0))}°"),
+      Feature("sleep", "Sleep", Icons.Rounded.Bedtime, if (curveRunning) "Sleep curve running" else if (!on) "Turn the AC on" else if (mode == "0" || mode == "4") "Not in Auto or Fan" else "Eases off overnight"),
+      Feature("strong_wind_switch", "Turbo", Icons.Rounded.Bolt, if (!on) "Turn the AC on" else if (eco) "Off during Eco" else if (mode == "0") "Not in Auto" else "Full power, fastest"),
+      Feature("silent_wind_switch", "Quiet", Icons.Rounded.VolumeOff, if (!on) "Turn the AC on" else if (eco) "Off during Eco" else if (mode == "0") "Not in Auto" else "Quieter, slower fan"),
+      Feature("display", "Display light", Icons.Rounded.Lightbulb, "Screen on the AC"),
     ).filter { s.profile == null || s.profile.properties.containsKey(it.code) }
   Column {
-    SectionLabel("Comfort")
+    HelpLabel("Comfort", COMFORT_HELP)
     val rows = features.chunked(2)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
       rows.forEach { row ->
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           row.forEach { f ->
             // Panel 1330/1331/1308: everything but the display light needs the AC on; Eco is a
             // Cool-mode tile; Turbo/Quiet are off in Auto; Sleep is off in Auto and Fan.
@@ -883,7 +901,8 @@ private fun FeatureTile(f: Feature, on: Boolean, confirmed: Boolean, pending: Bo
   val sub = if (on && confirmed) Color.White.copy(alpha = 0.8f) else Coolhome.colors.inkSoft
   Row(
     modifier
-      .height(76.dp)
+      .fillMaxHeight()
+      .heightIn(min = 76.dp)
       .clip(Radii.control)
       .background(bg)
       .semantics {
@@ -892,7 +911,7 @@ private fun FeatureTile(f: Feature, on: Boolean, confirmed: Boolean, pending: Bo
       }
       .pressable(enabled = enabled && !pending, role = Role.Switch, onClick = onClick)
       .alpha(if (enabled || pending || (on && confirmed)) 1f else 0.5f)
-      .padding(horizontal = 14.dp),
+      .padding(horizontal = 14.dp, vertical = 12.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
     Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) {
@@ -901,8 +920,8 @@ private fun FeatureTile(f: Feature, on: Boolean, confirmed: Boolean, pending: Bo
     }
     Spacer(Modifier.width(10.dp))
     Column(Modifier.weight(1f)) {
-      Text(f.title, style = Type.bodyStrong, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Text(if (pending) "Sending…" else if (!confirmed && on) "Last known: on" else f.hint, style = Type.caption, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(f.title, style = Type.bodyStrong, color = fg)
+      Text(if (pending) "Sending…" else if (!confirmed && on) "Last known: on" else f.hint, style = Type.caption, color = sub)
     }
   }
 }
@@ -914,67 +933,44 @@ private fun AirflowSection(s: AcState, controller: Ac, accent: Color) {
   if (!hasV && !hasH) return
   val mode = s.value("mode")?.toString()
   val on = s.power == true
-  // Module 1330: a model with five fan_type choices gets two tiles: plain swing (0 ↔ 1) and
-  // comfort airflow (Heat 10 / Cool or Dry 9 / else 2, back to 0), the latter not in Auto or Fan.
-  val fiveWay = s.profile?.properties?.get("fan_type")?.enums?.size == 5
   Column {
-    SectionLabel("Airflow")
-    if (hasV && fiveWay) {
-      val v = (s.value("fan_type") ?: s.shown("fan_type"))?.toString()
-      val comfort = v == "2" || v == "9" || v == "10"
-      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        FeatureTile(
-          Feature("fan_type", "Up-down swing", Icons.Rounded.SwapVert, "Vanes sweep"),
-          on = v == "1",
-          confirmed = s.isConfirmed("fan_type"),
-          pending = s.pending("fan_type") != null,
-          enabled = s.supported("fan_type") && on,
-          accent = accent,
-          modifier = Modifier.weight(1f),
-        ) { controller.send("fan_type", if (v == "1") "0" else "1") }
-        FeatureTile(
-          Feature("fan_type", "Comfort air", Icons.Rounded.Air, if (mode == "0" || mode == "4") "Not in Auto or Fan" else if (comfort) s.label("fan_type", v) else "Away from you"),
-          on = comfort,
-          confirmed = s.isConfirmed("fan_type"),
-          pending = s.pending("fan_type") != null,
-          enabled = s.supported("fan_type") && on && mode != "0" && mode != "4",
-          accent = accent,
-          modifier = Modifier.weight(1f),
-        ) { controller.send("fan_type", net.coolhome.companion.PanelBodies.comfortAirflowNext(v, mode)) }
-      }
-      if (hasH) Spacer(Modifier.height(10.dp))
+    HelpLabel("Airflow", AIRFLOW_HELP)
+    Group {
+      // Both directions as the same kind of row. Soft, Up and Down follow module 1330: not in Auto
+      // or Fan; Fixed and Swing always.
+      if (hasV)
+        AirflowRow(
+          "Up and down",
+          Icons.Rounded.SwapVert,
+          "fan_type",
+          s,
+          controller,
+          accent,
+          enabledHere = on,
+          labels = mapOf("0" to "Fixed", "1" to "Swing", "2" to "Soft", "9" to "Up", "10" to "Down"),
+          chipEnabled = { it == "0" || it == "1" || (mode != "0" && mode != "4") },
+          note =
+            when {
+              !on -> "Turn the AC on to change the airflow."
+              mode == "0" || mode == "4" -> "Soft, Up and Down aren't available in Auto or Fan."
+              mode == "2" -> "Tip: Down sends warm air to the floor."
+              else -> "Tip: Up keeps cold air off you."
+            }.takeIf { s.options("fan_type").size > 2 || !on },
+        )
+      if (hasV && hasH) GroupDivider(16.dp)
+      if (hasH)
+        AirflowRow(
+          "Left and right",
+          Icons.Rounded.SwapHoriz,
+          "horizontal",
+          s,
+          controller,
+          accent,
+          enabledHere = on,
+          labels = mapOf("0" to "Fixed", "1" to "Swing", "2" to "Left side", "3" to "Right side"),
+          note = if (on && s.options("horizontal").any { it.first == "2" || it.first == "3" }) "Left side and Right side are new; the official app never used them. Check the vanes to see if your AC follows." else null,
+        )
     }
-    if (hasV || hasH)
-      Group {
-        // Every direction the schema declares, not just the panel's two tiles. Comfort/fixed
-        // directions (2, 9, 10) follow module 1330: not in Auto or Fan; swing (0/1) always.
-        if (hasV)
-          AirflowRow(
-            if (fiveWay) "Up-down direction" else "Up and down",
-            Icons.Rounded.SwapVert,
-            "fan_type",
-            s,
-            controller,
-            accent,
-            enabledHere = on,
-            labels = mapOf("0" to "Fixed", "1" to "Swing", "2" to "Soft air", "9" to "Up (ceiling)", "10" to "Down (floor)"),
-            chipEnabled = { it == "0" || it == "1" || (mode != "0" && mode != "4") },
-          )
-        if (hasV && hasH) GroupDivider(16.dp)
-        // The official panel only toggles 0 ↔ 1; the schema also lists partial-width swings.
-        if (hasH)
-          AirflowRow(
-            "Left and right",
-            Icons.Rounded.SwapHoriz,
-            "horizontal",
-            s,
-            controller,
-            accent,
-            enabledHere = on,
-            labels = mapOf("0" to "Fixed", "1" to "Full swing", "2" to "Left side", "3" to "Right side"),
-            note = if (s.options("horizontal").any { it.first == "2" || it.first == "3" }) "Left and right side swing over part of the width. Listed for this model but not used by the official app, so check the fins to see if your AC follows." else null,
-          )
-      }
   }
 }
 
@@ -1045,7 +1041,7 @@ fun Segmented(
   disabledKeys: Set<String> = emptySet(),
 ) {
   Row(
-    Modifier.fillMaxWidth().clip(Radii.group).background(Coolhome.colors.surface).padding(6.dp),
+    Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).clip(Radii.group).background(Coolhome.colors.surface).padding(6.dp),
     horizontalArrangement = Arrangement.spacedBy(4.dp),
   ) {
     options.forEach { o ->
@@ -1064,7 +1060,9 @@ fun Segmented(
       val fg = if (solid) Color.White else if (isSel) accent else Coolhome.colors.ink
       Column(
         Modifier.weight(1f)
-          .height(if (o.icon != null || o.bars >= 0) 68.dp else 48.dp)
+          .fillMaxHeight()
+          .heightIn(min = if (o.icon != null || o.bars >= 0) 68.dp else 48.dp)
+          .padding(vertical = 6.dp)
           .clip(RoundedCornerShape(16.dp))
           .background(bg)
           .semantics {
@@ -1084,7 +1082,7 @@ fun Segmented(
           }
         }
         Spacer(Modifier.height(4.dp))
-        Text(o.label, style = Type.captionStrong, color = fg, maxLines = 1)
+        Text(o.label, style = Type.captionStrong, color = fg, textAlign = TextAlign.Center)
       }
     }
   }
@@ -1105,3 +1103,67 @@ private fun FanGlyph(bars: Int, color: Color) {
     }
   }
 }
+
+/** Section label with an ⓘ that explains every control in the section in plain words. */
+@Composable
+private fun HelpLabel(title: String, help: List<Pair<String, String>>, note: String? = null) {
+  var open by remember { mutableStateOf(false) }
+  SectionLabel(title, trailing = {
+    note?.let { Text(it, style = Type.caption, color = Coolhome.colors.inkFaint, modifier = Modifier.padding(end = 6.dp)) }
+    Box(
+      Modifier.size(32.dp).clip(Radii.pill).semantics { contentDescription = "What do the $title controls do?" }.pressable(role = Role.Button) { open = true },
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(Icons.Rounded.Info, null, tint = Coolhome.colors.inkFaint, modifier = Modifier.size(18.dp))
+    }
+  })
+  if (open)
+    net.coolhome.companion.ui.components.Sheet({ open = false }, title = title) {
+      help.forEach { (name, body) ->
+        Text(name, style = Type.bodyStrong, color = Coolhome.colors.ink)
+        Text(body, style = Type.body, color = Coolhome.colors.inkSoft, modifier = Modifier.padding(top = 2.dp, bottom = 14.dp))
+      }
+    }
+}
+
+private val MODE_HELP =
+  listOf(
+    "Auto" to "The AC decides whether to cool or heat to reach the temperature you set.",
+    "Cool" to "Cools the room down to the set temperature.",
+    "Heat" to "Warms the room up to the set temperature.",
+    "Dry" to "Takes humidity out of the air with light cooling. The fan runs on its own.",
+    "Fan" to "Just moves air around. No cooling or heating, so there's no temperature to set.",
+  )
+
+private val FAN_HELP =
+  listOf(
+    "Auto" to "Runs faster when the room is far from your temperature and slows down as it gets close. Not available in Fan mode.",
+    "Low · Medium · High" to "A fixed fan speed. Higher moves more air and is louder.",
+    "Locked?" to "In Dry mode and in Eco the AC picks the fan speed itself.",
+  )
+
+private val AIRFLOW_HELP =
+  listOf(
+    "Up and down" to "Fixed keeps the vane where it is. Swing sweeps up and down. Up aims the air at the ceiling (best when cooling, so cold air doesn't hit you). Down aims it at the floor (best when heating). Soft is a gentler, indirect airflow.",
+    "Left and right" to "Fixed keeps the vanes where they are. Swing sweeps the whole width. Left side and Right side sweep over just part of the width.",
+    "Why no exact angle?" to "Coolhome doesn't expose the vane position at all, so the app can't read or set an exact angle.",
+  )
+
+private val COMFORT_HELP =
+  listOf(
+    "Eco" to "Saves energy in Cool mode: holds 27 °C with an automatic fan. Turbo and Quiet switch off.",
+    "Sleep" to "Changes the temperature gradually overnight so you don't get too cold or warm while you sleep. For full control, use a sleep curve.",
+    "Turbo" to "Runs at full power to reach your temperature as fast as possible. Louder. Not in Auto.",
+    "Quiet" to "Keeps the fan quiet. The room cools or heats more slowly. Not in Auto.",
+    "Display light" to "Turns the temperature display on the AC itself on or off. Works even when the AC is off.",
+  )
+
+private val CARE_HELP =
+  listOf(
+    "Health" to "The AC's air-freshening function. Needs the AC on.",
+    "Coil dry" to "Dries the inside of the AC so it doesn't get damp and start to smell. Cool or Dry mode.",
+    "Aux heat" to "An extra electric heater to warm up faster in Heat mode.",
+    "Self-clean" to "Cleans dust off the coil inside the AC. Starts with the AC off and takes about 35 minutes.",
+    "57 °C sterilise" to "Heats the coil to 57 °C to kill germs. Starts with the AC off and takes about 35 minutes.",
+    "Temperature unit" to "°C or °F, on the AC's display and in the app.",
+  )
