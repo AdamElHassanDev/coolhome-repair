@@ -19,7 +19,7 @@ public final class QuecReadClientTest extends AndroidTestCase {
   }
 
   public void testMissingAndOversizedTokensAreRejected() throws Exception {
-    invalid(() -> new QuecReadClient(null));
+    invalid(() -> new QuecReadClient((String) null));
     invalid(() -> new QuecReadClient(""));
     invalid(() -> new QuecReadClient(" \t "));
     invalid(() -> new QuecReadClient(new String(new char[16385]).replace('\0', 'x')));

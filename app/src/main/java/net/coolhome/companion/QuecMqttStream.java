@@ -26,8 +26,10 @@ import org.json.JSONObject;
 public final class QuecMqttStream implements Closeable {
   private static final String ENDPOINT = "wss://iot-mqtt.elboni.net:8443/ws/v2";
   private static final int MAX_PACKET = 1024 * 1024;
+  private static final int MAX_TOKEN_REJECTIONS = 1; // Official app: REFRESH_TOKEN_MAX = 1
   private final String uid, pk, dk, deviceTopic;
-  private String token;
+  private TokenSource tokens;
+  private int tokenRejections;
   private final QuecEventStream.Listener listener;
   private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
   private final OkHttpClient http =
@@ -45,10 +47,16 @@ public final class QuecMqttStream implements Closeable {
   private ScheduledFuture<?> deadline, retry, ping;
   private byte[] pending = new byte[0];
   private boolean awaitingPong;
+  private volatile String sentToken;
 
   public QuecMqttStream(
       String token, String uid, String pk, String dk, QuecEventStream.Listener listener) {
-    if (!valid(token, 16384)
+    this(valid(token, 16384) ? TokenSource.fixed(token) : null, uid, pk, dk, listener);
+  }
+
+  public QuecMqttStream(
+      TokenSource tokens, String uid, String pk, String dk, QuecEventStream.Listener listener) {
+    if (tokens == null
         || !valid(uid, 256)
         || !valid(pk, 128)
         || !valid(dk, 128)
@@ -61,7 +69,7 @@ public final class QuecMqttStream implements Closeable {
         || pk.indexOf('+') >= 0
         || dk.indexOf('+') >= 0)
       throw new IllegalArgumentException("Invalid MQTT device identifier");
-    this.token = token;
+    this.tokens = tokens;
     this.uid = uid;
     this.pk = pk;
     this.dk = dk;
@@ -121,6 +129,19 @@ public final class QuecMqttStream implements Closeable {
                         ws.cancel();
                         return;
                       }
+                      String token;
+                      try {
+                        TokenSource source = tokens;
+                        token = source == null ? null : source.current();
+                        if (!valid(token, 16384)) {
+                          fail(g, "Session expired. Sign in again.", false);
+                          return;
+                        }
+                      } catch (IOException e) {
+                        fail(g, "Cloud MQTT session unavailable", true);
+                        return;
+                      }
+                      sentToken = token;
                       try {
                         if (!ws.send(
                             ByteString.of(
@@ -213,6 +234,10 @@ public final class QuecMqttStream implements Closeable {
           return;
         }
         int code = body[1] & 255;
+        if (code == 5) {
+          tokenRejected(g);
+          return;
+        }
         if (code != 0) {
           fail(g, "Cloud MQTT login rejected (code " + code + ")", false);
           return;
@@ -220,6 +245,7 @@ public final class QuecMqttStream implements Closeable {
         if (authenticated) return;
         authenticated = true;
         failures = 0;
+        tokenRejections = 0;
         cloud(true);
         cancel(deadline);
         if (!send(subscribePacket(deviceTopic))) {
@@ -362,6 +388,38 @@ public final class QuecMqttStream implements Closeable {
     return !closed && ws != null && ws.send(ByteString.of(packet));
   }
 
+  /**
+   * CONNACK 5 (not authorized). Like the official app: make one ordinary HTTP call so an expired
+   * token gets renewed, then reconnect once with the current token.
+   */
+  private void tokenRejected(long g) {
+    if (!current(g)) return;
+    final String rejected = sentToken;
+    if (++tokenRejections > MAX_TOKEN_REJECTIONS) {
+      fail(g, "Cloud MQTT login rejected (code 5). Sign in again if this persists.", false);
+      return;
+    }
+    fail(g, "Cloud MQTT session expired · renewing", false);
+    final int attempt = tokenRejections;
+    try {
+      retry =
+          worker.schedule(
+              () -> {
+                if (closed) return;
+                TokenSource source = tokens;
+                try {
+                  if (source != null) source.revalidate(rejected);
+                } catch (IOException ignored) {
+                  /* The reconnect reports whatever is still wrong. */
+                }
+                connect();
+              },
+              attempt * 3000L,
+              TimeUnit.MILLISECONDS);
+    } catch (java.util.concurrent.RejectedExecutionException ignored) {
+    }
+  }
+
   private void fail(long g, String reason, boolean reconnect) {
     if (!current(g)) return;
     ++generation;
@@ -422,7 +480,8 @@ public final class QuecMqttStream implements Closeable {
     if (closed) return;
     if (socket != null && authenticated) send(new byte[] {(byte) 0xe0, 0});
     closed = true;
-    token = null;
+    tokens = null;
+    sentToken = null;
     cancel(deadline);
     cancel(retry);
     cancel(ping);

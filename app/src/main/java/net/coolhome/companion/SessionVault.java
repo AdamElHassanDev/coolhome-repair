@@ -16,12 +16,16 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 /**
- * Stores only an authenticated access token, encrypted with an app-private Android Keystore key.
- * Passwords and refresh tokens never enter this class. Invalid ciphertext or keys fail closed.
+ * Stores one account's session (access + refresh token and their expiry times), encrypted with an
+ * app-private Android Keystore key per namespace. Passwords never enter this class. Invalid
+ * ciphertext or keys fail closed. {@link #save}/{@link #load} keep the original access-token-only
+ * entry, read once to migrate sessions from before refresh support.
  */
 public final class SessionVault {
   private static final String PROVIDER = "AndroidKeyStore", TRANSFORMATION = "AES/GCM/NoPadding";
   private static final String ENTRY = "encrypted_access_token";
+  private static final String SESSION_ENTRY = "encrypted_session_v2";
+  private static final int MAX_SESSION = 40000;
   private final SharedPreferences preferences;
   private final String alias;
   private final byte[] associatedData;
@@ -57,7 +61,54 @@ public final class SessionVault {
 
   public synchronized void save(String token) throws IOException {
     validateToken(token);
-    byte[] plain = token.getBytes(StandardCharsets.UTF_8);
+    write(ENTRY, token.getBytes(StandardCharsets.UTF_8));
+  }
+
+  /** Saves the full session; the refresh token may be empty when the cloud gave none. */
+  public synchronized void saveSession(QuecAuthClient.Session session) throws IOException {
+    if (session == null) throw new IOException("Missing account session");
+    validateToken(session.accessToken);
+    if (!session.refreshToken.isEmpty()) validateToken(session.refreshToken);
+    byte[] plain;
+    try {
+      plain =
+          new org.json.JSONObject()
+              .put("a", session.accessToken)
+              .put("r", session.refreshToken)
+              .put("ae", session.accessExpiresAt)
+              .put("re", session.refreshExpiresAt)
+              .toString()
+              .getBytes(StandardCharsets.UTF_8);
+    } catch (org.json.JSONException e) {
+      throw new IOException("Secure account session could not be saved");
+    }
+    if (plain.length > MAX_SESSION) throw new IOException("Account session is too large");
+    write(SESSION_ENTRY, plain);
+  }
+
+  /** The saved session, or null. Falls back to a legacy access-token-only entry if that's all. */
+  public synchronized QuecAuthClient.Session loadSession() {
+    byte[] plain = read(SESSION_ENTRY);
+    if (plain != null) {
+      try {
+        org.json.JSONObject o = new org.json.JSONObject(new String(plain, StandardCharsets.UTF_8));
+        String access = o.getString("a"), refresh = o.optString("r", "");
+        validateToken(access);
+        if (!refresh.isEmpty()) validateToken(refresh);
+        return new QuecAuthClient.Session(
+            access, refresh, o.optLong("ae", 0), o.optLong("re", 0));
+      } catch (Exception e) {
+        clear();
+        return null;
+      } finally {
+        Arrays.fill(plain, (byte) 0);
+      }
+    }
+    String legacy = load();
+    return legacy == null ? null : new QuecAuthClient.Session(legacy, "", 0, 0);
+  }
+
+  private void write(String entry, byte[] plain) throws IOException {
     try {
       Cipher cipher = Cipher.getInstance(TRANSFORMATION);
       cipher.init(Cipher.ENCRYPT_MODE, key(true));
@@ -71,7 +122,7 @@ public final class SessionVault {
               + Base64.encodeToString(iv, Base64.NO_WRAP)
               + "."
               + Base64.encodeToString(encrypted, Base64.NO_WRAP);
-      if (!preferences.edit().putString(ENTRY, blob).commit()) {
+      if (!preferences.edit().putString(entry, blob).commit()) {
         clear();
         throw new IOException("Secure account session could not be saved");
       }
@@ -85,9 +136,23 @@ public final class SessionVault {
 
   /** No token is returned unless integrity, app binding and token validation all succeed. */
   public synchronized String load() {
-    byte[] plain = null;
+    byte[] plain = read(ENTRY);
+    if (plain == null) return null;
     try {
-      String blob = preferences.getString(ENTRY, null);
+      String token = new String(plain, StandardCharsets.UTF_8);
+      validateToken(token);
+      return token;
+    } catch (RuntimeException e) {
+      clear();
+      return null;
+    } finally {
+      Arrays.fill(plain, (byte) 0);
+    }
+  }
+
+  private byte[] read(String entry) {
+    try {
+      String blob = preferences.getString(entry, null);
       if (blob == null) return null;
       if (blob.length() > 90000) throw new GeneralSecurityException("Invalid encrypted session");
       String[] parts = blob.split("\\.", -1);
@@ -102,21 +167,16 @@ public final class SessionVault {
       Cipher cipher = Cipher.getInstance(TRANSFORMATION);
       cipher.init(Cipher.DECRYPT_MODE, secret, new GCMParameterSpec(128, iv));
       cipher.updateAAD(associatedData);
-      plain = cipher.doFinal(encrypted);
-      String token = new String(plain, StandardCharsets.UTF_8);
-      validateToken(token);
-      return token;
+      return cipher.doFinal(encrypted);
     } catch (GeneralSecurityException | IOException | RuntimeException e) {
       clear();
       return null;
-    } finally {
-      if (plain != null) Arrays.fill(plain, (byte) 0);
     }
   }
 
   /** Sign-out also removes the encryption key, invalidating any old ciphertext left on disk. */
   public synchronized void clear() {
-    preferences.edit().remove(ENTRY).commit();
+    preferences.edit().remove(ENTRY).remove(SESSION_ENTRY).commit();
     try {
       KeyStore ks = KeyStore.getInstance(PROVIDER);
       ks.load(null);

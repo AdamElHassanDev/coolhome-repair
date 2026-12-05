@@ -32,18 +32,33 @@ public final class QuecDeviceClient {
     HttpsURLConnection open(URL url) throws IOException;
   }
 
-  private final String token;
+  private final TokenSource tokens;
   private final ConnectionFactory factory;
 
   public QuecDeviceClient(String token) {
-    this(token, url -> (HttpsURLConnection) url.openConnection());
+    this(source(token), url -> (HttpsURLConnection) url.openConnection());
+  }
+
+  public QuecDeviceClient(TokenSource tokens) {
+    this(tokens, url -> (HttpsURLConnection) url.openConnection());
   }
 
   QuecDeviceClient(String token, ConnectionFactory factory) {
-    if (token == null || token.trim().isEmpty() || token.contains("\n") || token.contains("\r"))
-      throw new IllegalArgumentException("Invalid account session");
-    this.token = token;
+    this(source(token), factory);
+  }
+
+  QuecDeviceClient(TokenSource tokens, ConnectionFactory factory) {
+    if (tokens == null) throw new IllegalArgumentException("Invalid account session");
+    this.tokens = tokens;
     this.factory = factory;
+  }
+
+  private static TokenSource source(String token) {
+    try {
+      return TokenSource.fixed(token);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("Invalid account session");
+    }
   }
 
   /** Returns the trimmed name or throws with a user-readable reason. */
@@ -82,6 +97,9 @@ public final class QuecDeviceClient {
 
   private JSONObject put(String endpoint, String form) throws IOException {
     if (Thread.currentThread().isInterrupted()) throw new IOException("Cancelled before sending");
+    final String token = tokens.current();
+    if (token == null) throw new TokenSource.SessionExpiredException(false);
+    TokenSource.validate(token);
     HttpsURLConnection c = factory.open(new URL(BASE + endpoint));
     try {
       c.setRequestMethod("PUT");
@@ -99,6 +117,10 @@ public final class QuecDeviceClient {
         out.write(bytes);
       }
       int status = c.getResponseCode();
+      if (status < 200 || status > 299) {
+        int session = TokenSource.sessionCode(TokenSource.errorEnvelope(c));
+        if (session != 0) throw TokenSource.rejectedWrite(tokens, token, session);
+      }
       if (status == 401 || status == 403) throw new RejectedException("Session expired");
       if (status < 200 || status > 299) throw new IOException("Coolhome returned HTTP " + status);
       ByteArrayOutputStream body = new ByteArrayOutputStream();
@@ -111,6 +133,8 @@ public final class QuecDeviceClient {
         }
       }
       JSONObject response = new JSONObject(new String(body.toByteArray(), StandardCharsets.UTF_8));
+      int session = TokenSource.sessionCode(response);
+      if (session != 0) throw TokenSource.rejectedWrite(tokens, token, session);
       Object code = response.opt("code");
       if (!(code instanceof Number) || ((Number) code).doubleValue() != 200) {
         String msg = response.optString("msg", "");

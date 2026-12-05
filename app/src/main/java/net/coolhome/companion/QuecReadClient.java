@@ -17,7 +17,7 @@ import org.json.JSONObject;
 
 /**
  * Read-only vendor-cloud inspection. A successful response is NOT a device acknowledgement. Use on
- * a worker thread; close on logout/cancellation. The token is held only in memory.
+ * a worker thread; close on logout/cancellation. Tokens come from a {@link TokenSource}.
  * Endpoint/parameter evidence: docs/capabilities-research.md.
  */
 public final class QuecReadClient implements AutoCloseable {
@@ -47,24 +47,26 @@ public final class QuecReadClient implements AutoCloseable {
   }
 
   private final ConnectionFactory connections;
-  private String token;
+  private TokenSource tokens;
   private long cancellationGeneration;
 
   public QuecReadClient(String accessToken) {
-    this(accessToken, url -> (HttpsURLConnection) url.openConnection());
+    this(TokenSource.fixed(accessToken));
+  }
+
+  public QuecReadClient(TokenSource tokens) {
+    this(tokens, url -> (HttpsURLConnection) url.openConnection());
   }
 
   QuecReadClient(String accessToken, ConnectionFactory connections) {
+    this(TokenSource.fixed(accessToken), connections);
+  }
+
+  QuecReadClient(TokenSource tokens, ConnectionFactory connections) {
     if (connections == null) throw new IllegalArgumentException("Connection factory required");
+    if (tokens == null) throw new IllegalArgumentException("A valid account access token is required");
     this.connections = connections;
-    if (accessToken == null
-        || accessToken.trim().isEmpty()
-        || accessToken.length() > 16384
-        || accessToken.indexOf('\r') >= 0
-        || accessToken.indexOf('\n') >= 0) {
-      throw new IllegalArgumentException("A valid account access token is required");
-    }
-    token = accessToken.trim();
+    this.tokens = tokens;
   }
 
   public JSONObject userInfo() throws IOException {
@@ -179,7 +181,49 @@ public final class QuecReadClient implements AutoCloseable {
     return value;
   }
 
+  /**
+   * Reads are safe to repeat, so like the official app's interceptor an expired-token reply (5032)
+   * renews the session and retries once with the new token.
+   */
   private JSONObject get(String path, Map<String, String> query) throws IOException {
+    TokenSource source;
+    synchronized (this) {
+      source = tokens;
+    }
+    if (source == null) throw new IOException("Session closed");
+    String auth = source.current();
+    for (int attempt = 0; ; attempt++) {
+      if (auth == null) throw new TokenSource.SessionExpiredException(false);
+      TokenSource.validate(auth);
+      JSONObject json = getOnce(path, query, auth.trim());
+      int session = TokenSource.sessionCode(json);
+      if (session == 0) return checked(json);
+      if (session == TokenSource.INVALID) {
+        source.invalidated(auth);
+        throw new TokenSource.SessionExpiredException(false);
+      }
+      if (attempt > 0) throw new TokenSource.SessionExpiredException(false);
+      String next;
+      try {
+        next = source.renew(auth);
+      } catch (IOException e) {
+        throw TokenSource.SessionExpiredException.renewalFailed();
+      }
+      if (next == null || next.equals(auth)) throw new TokenSource.SessionExpiredException(false);
+      auth = next;
+    }
+  }
+
+  private static JSONObject checked(JSONObject json) throws IOException {
+    Object code = json.opt("code");
+    if (!(code instanceof Number) || ((Number) code).doubleValue() != 200.0)
+      throw new IOException("Vendor cloud rejected request or returned an invalid envelope");
+    if (!json.has("data")) throw new IOException("Vendor response is missing data");
+    return json;
+  }
+
+  private JSONObject getOnce(String path, Map<String, String> query, String token)
+      throws IOException {
     if (!PATHS.contains(path)) throw new IOException("Endpoint is not allowed");
     StringBuilder url = new StringBuilder(HOST).append(path).append('?');
     for (Map.Entry<String, String> entry : query.entrySet()) {
@@ -196,7 +240,7 @@ public final class QuecReadClient implements AutoCloseable {
         throw new IOException("Request cancelled");
       }
       requestGeneration = cancellationGeneration;
-      if (token == null) {
+      if (tokens == null) {
         connection.disconnect();
         throw new IOException("Session closed");
       }
@@ -215,9 +259,13 @@ public final class QuecReadClient implements AutoCloseable {
       synchronized (this) {
         checkSession(requestGeneration);
       }
-      if (status == 401 || status == 403)
-        throw new IOException("Account authorization expired or access denied");
-      if (status < 200 || status > 299) throw new IOException("Vendor cloud HTTP " + status);
+      if (status < 200 || status > 299) {
+        JSONObject envelope = TokenSource.errorEnvelope(connection);
+        if (TokenSource.sessionCode(envelope) != 0) return envelope;
+        if (status == 401 || status == 403)
+          throw new IOException("Account authorization expired or access denied");
+        throw new IOException("Vendor cloud HTTP " + status);
+      }
       if (connection.getContentLengthLong() > MAX_BYTES)
         throw new IOException("Vendor response exceeds size limit");
       byte[] buffer = new byte[8192];
@@ -234,10 +282,6 @@ public final class QuecReadClient implements AutoCloseable {
         }
       }
       JSONObject json = new JSONObject(new String(body.toByteArray(), StandardCharsets.UTF_8));
-      Object code = json.opt("code");
-      if (!(code instanceof Number) || ((Number) code).doubleValue() != 200.0)
-        throw new IOException("Vendor cloud rejected request or returned an invalid envelope");
-      if (!json.has("data")) throw new IOException("Vendor response is missing data");
       synchronized (this) {
         checkSession(requestGeneration);
       }
@@ -253,7 +297,7 @@ public final class QuecReadClient implements AutoCloseable {
   }
 
   private void checkSession(long requestGeneration) throws IOException {
-    if (token == null) throw new IOException("Session closed");
+    if (tokens == null) throw new IOException("Session closed");
     if (requestGeneration != cancellationGeneration || Thread.currentThread().isInterrupted())
       throw new IOException("Request cancelled");
   }
@@ -266,7 +310,7 @@ public final class QuecReadClient implements AutoCloseable {
 
   @Override
   public synchronized void close() {
-    token = null;
+    tokens = null;
     cancellationGeneration++;
     for (HttpsURLConnection connection : active) connection.disconnect();
     active.clear();
