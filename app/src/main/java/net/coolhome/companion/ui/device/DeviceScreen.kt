@@ -28,6 +28,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import net.coolhome.companion.data.AppGraph
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
@@ -46,6 +51,10 @@ import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.HealthAndSafety
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -124,6 +133,51 @@ fun DeviceScreen(controller: Ac, name: String, onBack: () -> Unit, onSchedules: 
   val s by controller.state.collectAsStateWithLifecycle()
   var preview by remember { mutableStateOf<Double?>(null) }
   var showInfo by remember { mutableStateOf(false) }
+  var showTimers by remember { mutableStateOf(false) }
+  var showCurves by remember { mutableStateOf(false) }
+  var showManage by remember { mutableStateOf(false) }
+  var showFaults by remember { mutableStateOf(false) }
+  val devices by AppGraph.devices.collectAsStateWithLifecycle()
+  val device = devices.devices.firstOrNull { it.id == controller.id }
+  val curves by AppGraph.sleepCurves.collectAsStateWithLifecycle()
+  val running = curves[controller.id]?.firstOrNull { it.enabled }
+  val scope = rememberCoroutineScope()
+  var notice by remember { mutableStateOf<String?>(null) }
+  LaunchedEffect(Unit) { AppGraph.notices.collect { notice = it } }
+  notice?.let { net.coolhome.companion.ui.components.MessageSheet("Sleep curve", it) { notice = null } }
+  // Set once this screen's own curve read has returned (initPower must not act on a stale cache).
+  var curvesFresh by remember { mutableStateOf(false) }
+  // The panel re-reads the curve list every minute while a curve runs.
+  LaunchedEffect(device?.id, running != null) {
+    if (device == null) return@LaunchedEffect
+    while (true) {
+      AppGraph.loadSleepCurves(device).onSuccess { curvesFresh = true }
+      if (AppGraph.sleepCurves.value[device.id]?.any { it.enabled } != true) break
+      kotlinx.coroutines.delay(60_000)
+    }
+  }
+  // Status line "Timer: on at 07:30" (panel 1269): re-read every minute while a timer is on.
+  LaunchedEffect(device?.id, showTimers) {
+    if (device == null || showTimers) return@LaunchedEffect
+    while (true) {
+      AppGraph.loadTimerCache(device)
+      if (AppGraph.timerCache.value[device.id]?.any { it.enabled } != true) break
+      kotlinx.coroutines.delay(60_000)
+    }
+  }
+  // Panel 1299 initPower: opening the AC while it is off ends a curve still marked as running.
+  var initPowerChecked by remember { mutableStateOf(false) }
+  LaunchedEffect(s.power, curvesFresh) {
+    val p = s.power ?: return@LaunchedEffect
+    if (initPowerChecked || device == null || !curvesFresh) return@LaunchedEffect
+    initPowerChecked = true
+    if (!p && running != null)
+      when (val r = AppGraph.stopSleepCurves(device, controller)) {
+        is AppGraph.ChangeResult.Failed -> notice = "The AC is off, but its sleep curve couldn't be turned off: ${r.message}"
+        else -> {}
+      }
+  }
+  val gate = rememberCurveGate(controller, device, running) { notice = it }
   var renaming by remember { mutableStateOf(false) }
   val colors = Coolhome.colors
   val power = s.power ?: (s.shown("switch") as? Boolean)
@@ -136,19 +190,50 @@ fun DeviceScreen(controller: Ac, name: String, onBack: () -> Unit, onSchedules: 
     Box(Modifier.fillMaxWidth().height(560.dp).background(Brush.verticalGradient(listOf(glow, colors.page))))
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 32.dp)) {
       TopBar(name, s.link, power, accent, s, controller, onBack) { renaming = true }
-      Hero(s, controller, accent, preview) { preview = it }
-      Spacer(Modifier.height(4.dp))
+      Hero(s, controller, accent, preview, gate) { preview = it }
+      ActivityLine(s, controller.id, running)
       StatusLine(s)
+      FaultBanner(s, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { showFaults = true }
+      if (running != null && device != null)
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(Radii.control).background(colors.surface).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+          Icon(Icons.Rounded.Bedtime, null, tint = accent)
+          Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text("Sleep curve “${running.name}” is running", style = Type.bodyStrong, color = colors.ink)
+            Text("Changing temperature, mode or fan yourself stops it.", style = Type.caption, color = colors.inkSoft)
+          }
+          Text("Stop", style = Type.bodyStrong, color = accent, modifier = Modifier.pressable {
+            scope.launch {
+              when (val r = AppGraph.stopSleepCurves(device, controller)) {
+                is AppGraph.ChangeResult.Failed -> notice = r.message
+                is AppGraph.ChangeResult.Unconfirmed -> notice = r.message
+                else -> {}
+              }
+            }
+          })
+        }
       Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-        ModeSection(s, controller, accent)
-        FanSection(s, controller, accent)
-        FeatureGrid(s, controller, accent)
+        ModeSection(s, controller, accent, gate)
+        FanSection(s, controller, accent, gate)
+        FeatureGrid(s, controller, accent, gate, running != null) { showCurves = true }
+        CareSection(s, controller, accent)
+        ExtraSection(s, controller, accent)
         AirflowSection(s, controller, accent)
+        CountdownSection(s, controller, accent)
+        EnergySection(s, accent)
+        MoreSettingsSection(s, controller, accent)
         Column {
           Group {
-            ListRow("Schedules", subtitle = "Turn on, off or change settings at set times", icon = Icons.Rounded.Schedule, onClick = onSchedules)
+            ListRow("Timers", subtitle = "Turn on or off at set times", icon = Icons.Rounded.Timer, onClick = { showTimers = true }, enabled = device != null)
+            GroupDivider()
+            ListRow("Alarms", subtitle = if (s.faults.isEmpty()) "Faults the AC reports, and their history" else "${s.faults.size} raised now", icon = Icons.Rounded.ErrorOutline, onClick = { showFaults = true })
+            GroupDivider()
+            ListRow("Sleep curves", subtitle = running?.let { "Running: ${it.name}" } ?: "Hour-by-hour temperature through the night", icon = Icons.Rounded.Bedtime, onClick = { showCurves = true }, enabled = device != null)
+            GroupDivider()
+            ListRow("Schedules", subtitle = "Routines that change any setting at set times", icon = Icons.Rounded.Schedule, onClick = onSchedules)
             GroupDivider()
             ListRow("Name", subtitle = name, icon = Icons.Rounded.Edit, onClick = { renaming = true })
+            GroupDivider()
+            ListRow("Sharing, room & alerts", subtitle = "Share it, move it to a room, offline alerts, or remove it", icon = Icons.Rounded.Tune, onClick = { showManage = true }, enabled = device != null)
             GroupDivider()
             ListRow("About this AC", subtitle = "What this model reports and supports", icon = Icons.Rounded.Info, onClick = { showInfo = true })
           }
@@ -156,8 +241,61 @@ fun DeviceScreen(controller: Ac, name: String, onBack: () -> Unit, onSchedules: 
       }
     }
   }
-  if (showInfo) CapabilitiesSheet(s, onDismiss = { showInfo = false })
+  if (showInfo) CapabilitiesSheet(s, controller.id, onDismiss = { showInfo = false })
+  if (showFaults) FaultSheet(s, controller, onDismiss = { showFaults = false })
+  if (showManage && device != null) net.coolhome.companion.ui.household.DeviceManageSheet(device, onDismiss = { showManage = false }, onRemoved = { showManage = false; onBack() })
+  if (showTimers && device != null) TimersSheet(device, s, onDismiss = { showTimers = false })
+  if (showCurves && device != null) SleepCurvesSheet(device, s, controller, onDismiss = { showCurves = false })
   if (renaming) RenameSheet(name, onRename, onDismiss = { renaming = false })
+}
+
+/**
+ * The panel's sleep-curve guard (modules 1330/1373): a manual change while a curve runs first asks,
+ * then turns the curve off in the cloud, and only then sends the change.
+ */
+@Composable
+private fun rememberCurveGate(controller: Ac, device: net.coolhome.companion.data.Device?, running: net.coolhome.companion.data.SleepCurveInfo?, onProblem: (String) -> Unit): (() -> Unit) -> Unit {
+  var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+  val scope = rememberCoroutineScope()
+  pending?.let { action ->
+    net.coolhome.companion.ui.components.ConfirmSheet(
+      "Turn off the sleep curve?",
+      "This will turn off the running sleep curve “${running?.name ?: ""}”.",
+      "Continue",
+      onConfirm = {
+        pending = null
+        scope.launch {
+          val r = device?.let { AppGraph.stopSleepCurves(it, controller) }
+          if (r is AppGraph.ChangeResult.Failed) onProblem("The sleep curve couldn't be turned off, so nothing was changed: ${r.message}")
+          else action()
+        }
+      },
+      onDismiss = { pending = null },
+    )
+  }
+  return { action -> if (running != null && device != null) pending = action else action() }
+}
+
+/**
+ * The panel's line under the room temperature (module 1269), in its order: self-clean,
+ * sterilising, the running sleep curve, then the next timer.
+ */
+fun activityText(s: AcState, deviceId: String, running: net.coolhome.companion.data.SleepCurveInfo?): String? {
+  if (!s.controllable) return null
+  if (s.value("cleaning") == true) return "Self-cleaning · about 35 min"
+  if (s.value("sterilize") == true) return "57 °C sterilising · about 35 min"
+  if (running != null) return "${running.name} is on"
+  val t = AppGraph.nextTimer(deviceId) ?: return null
+  return "Timer: ${if (t.powerOn) "on" else "off"} at ${t.timeText}"
+}
+
+@Composable
+private fun ActivityLine(s: AcState, deviceId: String, running: net.coolhome.companion.data.SleepCurveInfo?) {
+  val timers by AppGraph.timerCache.collectAsStateWithLifecycle()
+  val text = remember(s, running, timers) { activityText(s, deviceId, running) }
+  Box(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 32.dp), contentAlignment = Alignment.Center) {
+    if (text != null) Text(text, style = Type.captionStrong, color = Coolhome.colors.inkSoft, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+  }
 }
 
 @Composable
@@ -169,9 +307,251 @@ private fun TopBar(name: String, link: Link, power: Boolean?, accent: Color, s: 
       Spacer(Modifier.height(3.dp))
       LinkBadge(link)
     }
-    PowerButton(power, s.supported("switch"), s.pending("switch") != null, accent) { controller.toggle("switch") }
+    val confirmPower = rememberPowerToggle(s, controller)
+    PowerButton(power, s.supported("switch"), s.pending("switch") != null, accent) { confirmPower() }
   }
 }
+
+/**
+ * Power toggle with the official panel's prompt: switching on during self-clean or sterilising
+ * asks first, because it stops the cycle.
+ */
+@Composable
+fun rememberPowerToggle(s: AcState, controller: Ac): () -> Unit {
+  var ask by remember { mutableStateOf<String?>(null) }
+  var askOff by remember { mutableStateOf<String?>(null) }
+  var problem by remember { mutableStateOf<String?>(null) }
+  val scope = rememberCoroutineScope()
+  problem?.let { net.coolhome.companion.ui.components.MessageSheet("Sleep curve", it) { problem = null } }
+  val curves by AppGraph.sleepCurves.collectAsStateWithLifecycle()
+  askOff?.let { curve ->
+    net.coolhome.companion.ui.components.ConfirmSheet(
+      "Turn the AC off?",
+      "Turning off also stops the sleep curve “$curve”.",
+      "Turn off",
+      onConfirm = {
+        askOff = null
+        scope.launch {
+          val r = AppGraph.devices.value.devices.firstOrNull { it.id == controller.id }?.let { AppGraph.stopSleepCurves(it, controller) }
+          // The AC still turns off (that's what was asked); say if the curve may still be scheduled.
+          controller.toggle("switch")
+          if (r is AppGraph.ChangeResult.Failed) problem = "The AC was turned off, but the curve couldn't be stopped: ${r.message}"
+          else if (r is AppGraph.ChangeResult.Unconfirmed) problem = r.message
+        }
+      },
+      onDismiss = { askOff = null },
+    )
+  }
+  ask?.let { cycle ->
+    net.coolhome.companion.ui.components.ConfirmSheet(
+      "Turn on and stop $cycle?",
+      "$cycle is running (it takes about 35 minutes). Turning the AC on stops it.",
+      "Turn on",
+      onConfirm = {
+        ask = null
+        controller.toggle("switch")
+      },
+      onDismiss = { ask = null },
+    )
+  }
+  return {
+    val on = (s.value("switch") ?: s.shown("switch")) == true
+    val curve = curves[controller.id]?.firstOrNull { it.enabled }
+    val cycle =
+      when {
+        on && curve != null -> null
+        on -> null
+        s.value("cleaning") == true -> "Self-clean"
+        s.value("sterilize") == true -> "57 °C sterilising"
+        else -> null
+      }
+    if (on && curve != null) askOff = curve.name else if (cycle != null) ask = cycle else controller.toggle("switch")
+  }
+}
+
+/** The official panel's "More" switches: Health and Dry while on; self-clean cycles while off. */
+@Composable
+private fun CareSection(s: AcState, controller: Ac, accent: Color) {
+  val p = s.profile ?: return
+  val codes = listOf("health", "dry", "heat", "cleaning", "sterilize").filter { p.properties[it]?.controlEnabled == true }
+  val unitControl = p.properties["temp_unit"]?.controlEnabled == true
+  if (codes.isEmpty() && !unitControl) return
+  val on = (s.value("switch") ?: s.shown("switch")) == true
+  val mode = (s.value("mode") ?: s.shown("mode"))?.toString()
+  fun isOn(code: String) = (s.value(code) ?: s.shown(code)) == true
+  var confirm by remember { mutableStateOf<Pair<String, String>?>(null) }
+  val features =
+    codes.map {
+      when (it) {
+        "health" -> Feature(it, "Health", Icons.Rounded.HealthAndSafety, if (on) "Cleaner air" else "AC on only")
+        "dry" -> Feature(it, "Dry", Icons.Rounded.WaterDrop, if (on && (mode == "1" || mode == "3")) "Dries the coil" else "Cool or Dry mode")
+        "heat" -> Feature(it, "Aux heat", Icons.Rounded.WbSunny, if (on && mode == "2") "Extra heating" else "Heat mode only")
+        "cleaning" -> Feature(it, "Self-clean", Icons.Rounded.CleaningServices, if (on) "AC off only" else "About 35 min")
+        else -> Feature(it, "57 °C sterilise", Icons.Rounded.LocalFireDepartment, if (on) "AC off only" else "About 35 min")
+      }
+    }
+  Column {
+    SectionLabel("Care")
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      features.chunked(2).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          row.forEach { f ->
+            val blocked =
+              when (f.code) {
+                // Panel 1308: Health, Dry and Aux heat need the AC on; Dry Cool/Dry, Aux heat Heat.
+                "health" -> !on
+                "dry" -> !on || !(mode == "1" || mode == "3")
+                "heat" -> !on || mode != "2"
+                else -> on && !isOn(f.code)
+              }
+            FeatureTile(
+              f,
+              on = isOn(f.code),
+              confirmed = s.isConfirmed(f.code),
+              pending = s.pending(f.code) != null,
+              enabled = s.supported(f.code) && !blocked,
+              accent = accent,
+              modifier = Modifier.weight(1f),
+            ) {
+              val turningOn = !isOn(f.code)
+              val clash =
+                if (!turningOn) null
+                else
+                  when (f.code) {
+                    "cleaning" -> listOf("sterilize" to "57 °C sterilising", "health" to "Health").firstOrNull { isOn(it.first) }?.second
+                    "sterilize" -> listOf("cleaning" to "Self-clean", "health" to "Health").firstOrNull { isOn(it.first) }?.second
+                    "health" -> listOf("cleaning" to "Self-clean", "sterilize" to "57 °C sterilising").firstOrNull { isOn(it.first) }?.second
+                    else -> null
+                  }
+              if (clash != null) confirm = f.code to "Turning on ${f.title} switches $clash off."
+              else controller.toggle(f.code)
+            }
+          }
+          if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+      }
+    }
+    if (unitControl) {
+      if (codes.isNotEmpty()) Spacer(Modifier.height(10.dp))
+      TemperatureUnitRow(s, controller, accent)
+    }
+    if (codes.isNotEmpty() && !codes.all { s.isConfirmed(it) })
+      Text(
+        "Your AC doesn't always report them back, so a tile stays muted until it confirms.",
+        style = Type.caption,
+        color = Coolhome.colors.inkFaint,
+        modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp),
+      )
+  }
+  confirm?.let { (code, body) ->
+    net.coolhome.companion.ui.components.ConfirmSheet(
+      "Turn on ${features.first { it.code == code }.title}?",
+      body,
+      "Turn on",
+      onConfirm = {
+        confirm = null
+        controller.toggle(code)
+      },
+      onDismiss = { confirm = null },
+    )
+  }
+}
+
+/**
+ * The More sheet's °C/°F toggle (module 1308): usable whenever the AC is online, even when off. The
+ * app sends the unit and the target re-expressed through the panel's table, then waits for the AC
+ * to echo the new unit before showing it as set.
+ */
+@Composable
+private fun TemperatureUnitRow(s: AcState, controller: Ac, accent: Color) {
+  Column(Modifier.fillMaxWidth().clip(Radii.control).background(Coolhome.colors.surface).padding(horizontal = 14.dp, vertical = 12.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+      Icon(Icons.Rounded.Thermostat, null, tint = accent, modifier = Modifier.size(22.dp))
+      Spacer(Modifier.width(10.dp))
+      Column(Modifier.weight(1f)) {
+        Text("Temperature unit", style = Type.bodyStrong, color = Coolhome.colors.ink)
+        Text(
+          when {
+            s.pending("temp_unit") != null -> "Waiting for the AC to confirm…"
+            s.value("temp_unit") == null -> "Waiting for the AC to report its unit"
+            else -> "Shown on the AC and in the app"
+          },
+          style = Type.caption,
+          color = Coolhome.colors.inkSoft,
+        )
+      }
+    }
+    Spacer(Modifier.height(10.dp))
+    Segmented(
+      options = listOf(Seg("0", "°C", null), Seg("1", "°F", null)),
+      selected = s.value("temp_unit")?.toString() ?: s.shown("temp_unit")?.toString(),
+      confirmed = s.isConfirmed("temp_unit"),
+      pending = s.pending("temp_unit")?.desiredValue?.toString(),
+      enabled = s.supported("temp_unit"),
+      accentFor = { accent },
+      onSelect = { controller.send("temp_unit", it) },
+    )
+  }
+}
+
+/** Any further switch in the model's schema that this AC itself has reported (e.g. child lock). */
+@Composable
+private fun ExtraSection(s: AcState, controller: Ac, accent: Color) {
+  val p = s.profile ?: return
+  val custom = p.properties.values.filter { it.controlEnabled && net.coolhome.companion.DeviceRepository.isCustomSwitch(it) }.map { it.code }.sorted()
+  val extras =
+    net.coolhome.companion.DeviceRepository.EXTRA_BOOL.filter { p.properties[it]?.controlEnabled == true && s.value(it) != null }.sorted() + custom
+  val choices =
+    net.coolhome.companion.DeviceRepository.EXTRA_ENUM.filter { p.properties[it]?.controlEnabled == true && s.value(it) != null }.sorted()
+  if (extras.isEmpty() && choices.isEmpty()) return
+  Column {
+    SectionLabel("Extra controls")
+    if (choices.isNotEmpty()) {
+      Group {
+        choices.forEachIndexed { i, code ->
+          if (i > 0) GroupDivider(16.dp)
+          AirflowRow(extraName(code, p.properties[code]?.name ?: code), Icons.Rounded.Tune, code, s, controller, accent, enabledHere = s.power == true)
+        }
+      }
+      Spacer(Modifier.height(10.dp))
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      extras.map { Feature(it, extraName(it, p.properties[it]?.name ?: it), Icons.Rounded.Tune, if (it in custom) "AC on only" else "Reported by your AC") }.chunked(2).forEach { row ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          row.forEach { f ->
+            FeatureTile(
+              f,
+              on = (s.value(f.code) ?: s.shown(f.code)) == true,
+              confirmed = s.isConfirmed(f.code),
+              pending = s.pending(f.code) != null,
+              // Panel: these need the AC on; the repository refuses them while it is off.
+              enabled = s.supported(f.code) && s.power == true,
+              accent = accent,
+              modifier = Modifier.weight(1f),
+            ) { controller.toggle(f.code) }
+          }
+          if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+      }
+    }
+  }
+}
+
+private fun extraName(code: String, fallback: String) =
+  when (code) {
+    "child_lock" -> "Child lock"
+    "3d_air" -> "3D air"
+    "new_trend" -> "Fresh air"
+    "in_control" -> "Smart control"
+    "wind_region" -> "Wind zones"
+    "voice_switch" -> "Voice control"
+    "temp_display_mode" -> "Display shows"
+    "sound_source_location" -> "Voice airflow"
+    "rwzone_set" -> "Right zone fan"
+    "lwzone_set" -> "Left zone fan"
+    "fresh_air_damper_setting" -> "Fresh-air fan"
+    else -> fallback
+  }
 
 @Composable
 private fun PowerButton(on: Boolean?, enabled: Boolean, pending: Boolean, accent: Color, onClick: () -> Unit) {
@@ -196,28 +576,35 @@ private fun PowerButton(on: Boolean?, enabled: Boolean, pending: Boolean, accent
 }
 
 @Composable
-private fun Hero(s: AcState, controller: Ac, accent: Color, preview: Double?, setPreview: (Double?) -> Unit) {
+private fun Hero(s: AcState, controller: Ac, accent: Color, preview: Double?, gate: (() -> Unit) -> Unit, setPreview: (Double?) -> Unit) {
   val haptics = LocalHapticFeedback.current
+  val power = s.power ?: (s.shown("switch") as? Boolean)
+  if (power == false) {
+    OffHero(s)
+    return
+  }
   val confirmedTarget = s.target
   val requested = s.desiredTarget
-  val shown = requested ?: confirmedTarget ?: (s.shown("temp_set") as? Number)?.toDouble()
-  val interactive = s.supported("temp_set")
+  val mode = s.value("mode")?.toString()
+  val eco = s.value("eco") == true
+  // Module 1373: no target in Auto/Fan or with Eco on; Fan mode shows "--".
+  val modeLocked = mode == "0" || mode == "4"
+  val shown = if (mode == "4") null else requested ?: s.shownTarget
+  val interactive = s.supported("temp_set") && s.power == true && !modeLocked && !eco
   val sending = requested != null || s.pending("temp_set") != null
-  val power = s.power
   val caption =
     when {
       preview != null -> "Release to set"
       sending -> "Sending to your AC…"
       confirmedTarget == null && shown != null -> if (s.link == Link.Paused || s.link == Link.Connecting) "Last known setting" else "Waiting for the AC"
-      confirmedTarget == null -> "Waiting for the AC"
-      power == false -> "Off"
+      confirmedTarget == null && mode != "4" -> "Waiting for the AC"
+      modeLocked -> (if (mode == "0") "Auto" else "Fan only") + " · temperature can't be set in this mode"
+      eco -> "Eco · temperature can't be set in Eco"
       else ->
-        when (s.value("mode")?.toString()) {
+        when (mode) {
           "1" -> "Cooling to"
           "2" -> "Heating to"
           "3" -> "Drying · target"
-          "4" -> "Fan only · target"
-          "0" -> "Auto · target"
           else -> "Target"
         }
     }
@@ -226,11 +613,12 @@ private fun Hero(s: AcState, controller: Ac, accent: Color, preview: Double?, se
       Dial(
         value = shown,
         confirmed = confirmedTarget != null && requested == null,
-        accent = if (power == false) Coolhome.colors.inkFaint else accent,
+        accent = accent,
         interactive = interactive,
         caption = caption,
         onPreview = setPreview,
-        onCommit = { t -> controller.setTarget(t) },
+        onCommit = { t -> gate { controller.setTarget(t) } },
+        range = DialRange(s.targetMin, s.targetMax, s.targetStep),
       )
       // Controls sit in the open bottom of the arc.
       Row(
@@ -238,24 +626,74 @@ private fun Hero(s: AcState, controller: Ac, accent: Color, preview: Double?, se
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        StepButton(Icons.Rounded.Remove, "Lower temperature", interactive && (shown ?: 0.0) > 16.0) {
+        StepButton(Icons.Rounded.Remove, "Lower temperature", interactive && (shown ?: 0.0) > s.targetMin) {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          controller.step(-0.5)
+          gate { controller.stepDown() }
         }
         RoomReading(s)
-        StepButton(Icons.Rounded.Add, "Raise temperature", interactive && (shown ?: 99.0) < 31.0) {
+        StepButton(Icons.Rounded.Add, "Raise temperature", interactive && (shown ?: 999.0) < s.targetMax) {
           haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-          controller.step(0.5)
+          gate { controller.stepUp() }
         }
       }
     }
+  }
+  ActiveIcons(s, accent)
+}
+
+/**
+ * Panel 1268: with the AC off the dial is replaced: the running cycle's icon (self-clean, else
+ * sterilise, else Health) or "powered off".
+ */
+@Composable
+private fun OffHero(s: AcState) {
+  val colors = Coolhome.colors
+  Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+    Column(Modifier.widthIn(max = 360.dp).fillMaxWidth().height(300.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+      Text("Off", style = Type.numeral.copy(fontSize = androidx.compose.ui.unit.TextUnit(72f, androidx.compose.ui.unit.TextUnitType.Sp)), color = if (s.power == false) colors.ink else colors.inkFaint)
+      val cycles = listOfNotNull(
+        when {
+          s.value("cleaning") == true -> Icons.Rounded.CleaningServices to "Self-clean running"
+          s.value("sterilize") == true -> Icons.Rounded.LocalFireDepartment to "57 °C sterilising"
+          s.value("health") == true -> Icons.Rounded.HealthAndSafety to "Health on"
+          else -> null
+        }
+      )
+      if (cycles.isNotEmpty()) {
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+          cycles.forEach { (icon, label) ->
+            Icon(icon, null, tint = colors.inkSoft, modifier = Modifier.size(26.dp))
+            Text(label, style = Type.captionStrong, color = colors.inkSoft)
+          }
+        }
+      }
+      Spacer(Modifier.height(20.dp))
+      RoomReading(s)
+    }
+  }
+}
+
+/** Panel 1268: the switches that are on, as a row of icons under the dial. */
+@Composable
+private fun ActiveIcons(s: AcState, accent: Color) {
+  val on = listOfNotNull(
+    (Icons.Rounded.HealthAndSafety to "Health on").takeIf { s.value("health") == true },
+    (Icons.Rounded.Lightbulb to "Display light on").takeIf { s.value("display") == true },
+    // Module 1373: Dry, else Aux heat.
+    if (s.value("dry") == true) Icons.Rounded.WaterDrop to "Dry on"
+    else (Icons.Rounded.WbSunny to "Aux heat on").takeIf { s.value("heat") == true },
+  )
+  if (on.isEmpty()) return
+  Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally)) {
+    on.forEach { (icon, label) -> Icon(icon, label, tint = accent, modifier = Modifier.size(20.dp)) }
   }
 }
 
 @Composable
 private fun RoomReading(s: AcState) {
   val room = s.room
-  val shownRoom = room ?: (s.shown("room_temp") as? Number)?.toDouble()
+  val shownRoom = s.shownRoom
   Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Text("Room", style = Type.caption, color = Coolhome.colors.inkSoft)
     Text(
@@ -330,7 +768,7 @@ private fun ago(now: Long, at: Long): String {
 // ---------------------------------------------------------------------------------- controls
 
 @Composable
-private fun ModeSection(s: AcState, controller: Ac, accent: Color) {
+private fun ModeSection(s: AcState, controller: Ac, accent: Color, gate: (() -> Unit) -> Unit) {
   val opts = s.options("mode").ifEmpty { listOf("0" to "Auto", "1" to "Cool", "2" to "Heat", "3" to "Dry", "4" to "Fan") }
   Column {
     SectionLabel("Mode")
@@ -339,53 +777,60 @@ private fun ModeSection(s: AcState, controller: Ac, accent: Color) {
       selected = s.value("mode")?.toString() ?: s.shown("mode")?.toString(),
       confirmed = s.isConfirmed("mode"),
       pending = s.pending("mode")?.desiredValue?.toString(),
-      enabled = s.supported("mode"),
+      enabled = s.supported("mode") && s.power == true,
       accentFor = { if (s.power == false) Climates.Off.accent else Climates.forMode(it, true).accent },
-      onSelect = { controller.send("mode", it) },
+      onSelect = { gate { controller.send("mode", it) } },
     )
   }
 }
 
 @Composable
-private fun FanSection(s: AcState, controller: Ac, accent: Color) {
+private fun FanSection(s: AcState, controller: Ac, accent: Color, gate: (() -> Unit) -> Unit) {
   val mode = s.value("mode")?.toString()
   val eco = s.value("eco") == true
+  // Module 1330/1331: the fan tile is off in Dry; Eco keeps the fan automatic; Fan mode has no Auto.
   val locked = mode == "3" || eco
   val opts = s.options("fan_speed").ifEmpty { listOf("0" to "Auto", "1" to "Low", "3" to "Medium", "5" to "High") }
   Column {
-    SectionLabel("Fan speed", trailing = { if (locked && s.controllable) Text(if (eco) "Automatic in Eco" else "Automatic in Dry", style = Type.caption, color = Coolhome.colors.inkFaint) })
+    SectionLabel("Fan speed", trailing = { if (locked && s.controllable) Text(if (eco) "Fan speed can't be set in Eco" else "Automatic in Dry", style = Type.caption, color = Coolhome.colors.inkFaint) })
     Segmented(
-      options = opts.map { (k, _) -> Seg(k, AcState.friendly("fan_speed", k) ?: s.label("fan_speed", k), null, bars = fanBars(k)) },
+      // Panel constants (805): FAN_MID_LOW 2 and FAN_MID_HIGH 4 exist for five-speed models.
+      options = opts.map { (k, _) -> Seg(k, AcState.friendly("fan_speed", k) ?: s.label("fan_speed", k), null, bars = fanBars(k, five = opts.any { it.first == "2" || it.first == "4" })) },
       selected = s.value("fan_speed")?.toString() ?: s.shown("fan_speed")?.toString(),
       confirmed = s.isConfirmed("fan_speed"),
       pending = s.pending("fan_speed")?.desiredValue?.toString(),
-      enabled = s.supported("fan_speed") && !locked,
+      enabled = s.supported("fan_speed") && !locked && s.power == true,
       accentFor = { accent },
-      onSelect = { controller.send("fan_speed", it) },
+      onSelect = { gate { controller.send("fan_speed", it) } },
+      disabledKeys = if (mode == "4") setOf("0") else emptySet(),
     )
   }
 }
 
-private fun fanBars(k: String) =
-  when (k) {
-    "1" -> 1
-    "3" -> 2
-    "5" -> 3
-    else -> 0
-  }
+private fun fanBars(k: String, five: Boolean = false) =
+  // Five-speed glyphs are encoded as 11..15 (see FanGlyph); 0 is Auto.
+  if (five) k.toIntOrNull()?.takeIf { it in 1..5 }?.plus(10) ?: 0
+  else
+    when (k) {
+      "1" -> 1
+      "3" -> 2
+      "5" -> 3
+      else -> 0
+    }
 
 private data class Feature(val code: String, val title: String, val icon: ImageVector, val hint: String)
 
 @Composable
-private fun FeatureGrid(s: AcState, controller: Ac, accent: Color) {
+private fun FeatureGrid(s: AcState, controller: Ac, accent: Color, gate: (() -> Unit) -> Unit, curveRunning: Boolean, onCurves: () -> Unit) {
   val mode = s.value("mode")?.toString()
   val eco = s.value("eco") == true
+  val on = s.power == true
   val features =
     listOf(
-      Feature("eco", "Eco", Icons.Rounded.EnergySavingsLeaf, if (mode != "1" && !eco) "Cool mode only" else "27° · auto fan"),
-      Feature("sleep", "Sleep", Icons.Rounded.Bedtime, "Gentle overnight"),
-      Feature("strong_wind_switch", "Turbo", Icons.Rounded.Bolt, if (eco) "Off during Eco" else "Fastest cooling"),
-      Feature("silent_wind_switch", "Quiet", Icons.Rounded.VolumeOff, if (eco) "Off during Eco" else "Lower fan noise"),
+      Feature("eco", "Eco", Icons.Rounded.EnergySavingsLeaf, if (mode != "1") "Cool mode only" else "${formatTemp(s.targetShown(27.0))}° · auto fan"),
+      Feature("sleep", "Sleep", Icons.Rounded.Bedtime, if (curveRunning) "Sleep curve running" else if (mode == "0" || mode == "4") "Not in Auto or Fan" else "Gentle overnight"),
+      Feature("strong_wind_switch", "Turbo", Icons.Rounded.Bolt, if (eco) "Off during Eco" else if (mode == "0") "Not in Auto" else "Fastest cooling"),
+      Feature("silent_wind_switch", "Quiet", Icons.Rounded.VolumeOff, if (eco) "Off during Eco" else if (mode == "0") "Not in Auto" else "Lower fan noise"),
       Feature("display", "Display light", Icons.Rounded.Lightbulb, "Indoor unit screen"),
     ).filter { s.profile == null || s.profile.properties.containsKey(it.code) }
   Column {
@@ -395,21 +840,34 @@ private fun FeatureGrid(s: AcState, controller: Ac, accent: Color) {
       rows.forEach { row ->
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           row.forEach { f ->
+            // Panel 1330/1331/1308: everything but the display light needs the AC on; Eco is a
+            // Cool-mode tile; Turbo/Quiet are off in Auto; Sleep is off in Auto and Fan.
             val blocked =
               when (f.code) {
-                "eco" -> mode != "1" && !eco
-                "strong_wind_switch", "silent_wind_switch" -> eco && s.value(f.code) != true
-                else -> false
+                "display" -> false
+                "eco" -> !on || mode != "1"
+                "strong_wind_switch", "silent_wind_switch" -> !on || mode == "0" || (eco && s.value(f.code) != true)
+                "sleep" -> !on || mode == "0" || mode == "4"
+                else -> !on
               }
+            val isOn = (s.value(f.code) ?: s.shown(f.code)) == true || (f.code == "sleep" && curveRunning)
             FeatureTile(
               f,
-              on = (s.value(f.code) ?: s.shown(f.code)) == true,
-              confirmed = s.isConfirmed(f.code),
+              on = isOn,
+              confirmed = s.isConfirmed(f.code) || (f.code == "sleep" && curveRunning),
               pending = s.pending(f.code) != null,
               enabled = s.supported(f.code) && !blocked,
               accent = accent,
               modifier = Modifier.weight(1f),
-            ) { controller.toggle(f.code) }
+            ) {
+              val turningOn = (s.value(f.code) ?: s.shown(f.code)) != true
+              when {
+                // The panel's Sleep tile opens the sleep page; with a curve running, show the curves.
+                f.code == "sleep" && curveRunning -> onCurves()
+                f.code in net.coolhome.companion.DeviceRepository.CURVE_STOPPERS && turningOn -> gate { controller.toggle(f.code) }
+                else -> controller.toggle(f.code)
+              }
+            }
           }
           if (row.size == 1) Spacer(Modifier.weight(1f))
         }
@@ -454,21 +912,53 @@ private fun AirflowSection(s: AcState, controller: Ac, accent: Color) {
   val hasV = s.profile == null || s.profile.properties.containsKey("fan_type")
   val hasH = s.profile == null || s.profile.properties.containsKey("horizontal")
   if (!hasV && !hasH) return
+  val mode = s.value("mode")?.toString()
+  val on = s.power == true
+  // Module 1330: a model with five fan_type choices gets two tiles: plain swing (0 ↔ 1) and
+  // comfort airflow (Heat 10 / Cool or Dry 9 / else 2, back to 0), the latter not in Auto or Fan.
+  val fiveWay = s.profile?.properties?.get("fan_type")?.enums?.size == 5
   Column {
     SectionLabel("Airflow")
-    Group {
-      if (hasV) AirflowRow("Up and down", Icons.Rounded.SwapVert, "fan_type", s, controller, accent)
-      if (hasV && hasH) GroupDivider(16.dp)
-      if (hasH) AirflowRow("Left and right", Icons.Rounded.SwapHoriz, "horizontal", s, controller, accent)
+    if (hasV && fiveWay) {
+      val v = (s.value("fan_type") ?: s.shown("fan_type"))?.toString()
+      val comfort = v == "2" || v == "9" || v == "10"
+      Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        FeatureTile(
+          Feature("fan_type", "Up-down swing", Icons.Rounded.SwapVert, "Vanes sweep"),
+          on = v == "1",
+          confirmed = s.isConfirmed("fan_type"),
+          pending = s.pending("fan_type") != null,
+          enabled = s.supported("fan_type") && on,
+          accent = accent,
+          modifier = Modifier.weight(1f),
+        ) { controller.send("fan_type", if (v == "1") "0" else "1") }
+        FeatureTile(
+          Feature("fan_type", "Comfort air", Icons.Rounded.Air, if (mode == "0" || mode == "4") "Not in Auto or Fan" else if (comfort) s.label("fan_type", v) else "Away from you"),
+          on = comfort,
+          confirmed = s.isConfirmed("fan_type"),
+          pending = s.pending("fan_type") != null,
+          enabled = s.supported("fan_type") && on && mode != "0" && mode != "4",
+          accent = accent,
+          modifier = Modifier.weight(1f),
+        ) { controller.send("fan_type", net.coolhome.companion.PanelBodies.comfortAirflowNext(v, mode)) }
+      }
+      if (hasH) Spacer(Modifier.height(10.dp))
     }
+    if ((hasV && !fiveWay) || hasH)
+      Group {
+        if (hasV && !fiveWay) AirflowRow("Up and down", Icons.Rounded.SwapVert, "fan_type", s, controller, accent, enabledHere = on && mode != "0" && mode != "4")
+        if (hasV && !fiveWay && hasH) GroupDivider(16.dp)
+        // Module 1330: left-right is a plain on/off swing (1 ↔ 0).
+        if (hasH) AirflowRow("Left and right", Icons.Rounded.SwapHoriz, "horizontal", s, controller, accent, only = setOf("0", "1"), enabledHere = on)
+      }
   }
 }
 
 @Composable
-private fun AirflowRow(title: String, icon: ImageVector, code: String, s: AcState, controller: Ac, accent: Color) {
+private fun AirflowRow(title: String, icon: ImageVector, code: String, s: AcState, controller: Ac, accent: Color, only: Set<String>? = null, enabledHere: Boolean = true) {
   val selected = s.value(code)?.toString() ?: s.shown(code)?.toString()
   val pending = s.pending(code)?.desiredValue?.toString()
-  val enabled = s.supported(code)
+  val enabled = s.supported(code) && enabledHere
   Column(Modifier.padding(vertical = 14.dp)) {
     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
       Icon(icon, null, tint = accent, modifier = Modifier.size(20.dp))
@@ -477,7 +967,7 @@ private fun AirflowRow(title: String, icon: ImageVector, code: String, s: AcStat
     }
     Spacer(Modifier.height(10.dp))
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-      s.options(code).ifEmpty { listOf("0" to "Fixed", "1" to "Swing") }.forEach { (k, _) ->
+      s.options(code).ifEmpty { listOf("0" to "Fixed", "1" to "Swing") }.filter { only == null || it.first in only }.forEach { (k, _) ->
         val isSel = selected == k && s.isConfirmed(code)
         val isPending = pending == k
         val bg by animateColorAsState(if (isSel) accent else Coolhome.colors.sunken, tween(250), label = "chip")
@@ -515,6 +1005,7 @@ fun Segmented(
   enabled: Boolean,
   accentFor: (String) -> Color,
   onSelect: (String) -> Unit,
+  disabledKeys: Set<String> = emptySet(),
 ) {
   Row(
     Modifier.fillMaxWidth().clip(Radii.group).background(Coolhome.colors.surface).padding(6.dp),
@@ -543,8 +1034,8 @@ fun Segmented(
             contentDescription = o.label
             stateDescription = if (isSel) "Selected" else ""
           }
-          .pressable(enabled = enabled && !isSel && pending == null, role = Role.RadioButton) { onSelect(o.key) }
-          .alpha(if (enabled || isSel) 1f else 0.45f),
+          .pressable(enabled = enabled && !isSel && pending == null && o.key !in disabledKeys, role = Role.RadioButton) { onSelect(o.key) }
+          .alpha(if ((enabled && o.key !in disabledKeys) || isSel) 1f else 0.45f),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
       ) {
@@ -569,9 +1060,11 @@ private fun FanGlyph(bars: Int, color: Color) {
     Text("A", style = Type.bodyStrong, color = color)
     return
   }
-  Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-    for (i in 1..3) {
-      Box(Modifier.width(5.dp).height((6 + i * 5).dp).clip(RoundedCornerShape(2.dp)).background(if (i <= bars) color else color.copy(alpha = 0.22f)))
+  val levels = if (bars > 10) 5 else 3
+  val lit = if (bars > 10) bars - 10 else bars
+  Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(if (levels == 5) 2.dp else 3.dp)) {
+    for (i in 1..levels) {
+      Box(Modifier.width(if (levels == 5) 3.dp else 5.dp).height((6 + i * 15 / levels).dp).clip(RoundedCornerShape(2.dp)).background(if (i <= lit) color else color.copy(alpha = 0.22f)))
     }
   }
 }

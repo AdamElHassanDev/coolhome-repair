@@ -61,7 +61,7 @@ fun RenameSheet(current: String, onRename: suspend (String) -> AppGraph.RenameRe
     }
   }
 
-  Sheet(onDismiss = { if (!busy) onDismiss() }, title = "Rename AC", subtitle = "The new name also shows in the Philips Coolhome app.", dismissible = !busy) {
+  Sheet(onDismiss = { if (!busy) onDismiss() }, title = "Rename AC", subtitle = "Shown everywhere this AC appears, including for people you share it with.", dismissible = !busy) {
     val done = unconfirmed
     if (done != null) {
       Banner(done, Coolhome.colors.warn)
