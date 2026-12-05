@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -161,6 +162,9 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
   var tested by remember { mutableStateOf<RoutineResult?>(null) }
   val scope = rememberCoroutineScope()
   val title = if (copy) "New automation" else "Edit automation"
+  // "Only if it's already on", per AC this automation sets: key "pk:dk" → (name, power-condition row).
+  val guardable = remember { mutableStateMapOf<String, Pair<String, JSONObject>>() }
+  val guards = remember { mutableStateMapOf<String, Boolean>() }
 
   LaunchedEffect(attempt) {
     loadError = null
@@ -174,6 +178,18 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
       val schemas = store.schemas(pks)
       val draft = if (copy) RoutineOperations.automationCopy(entry.entry) else JSONObject(detail.toString())
       form = buildForm(draft, detail, schemas, store.homeLocation(entry.fid))
+      val acts = draft.getJSONArray("actions")
+      for (i in 0 until acts.length()) {
+        val a = acts.getJSONObject(i)
+        if (a.optInt("type") != 2) continue
+        val pk = a.optString("productKey"); val dk = a.optString("deviceKey")
+        if (pk.isEmpty() || dk.isEmpty()) continue
+        val row = runCatching { store.conditionAbility(pk) }.getOrDefault(emptyList()).firstOrNull { it.optString("code") == "switch" }
+          ?: RoutineOperations.findProperty(schemas[pk], "switch")?.takeIf { it.optString("dataType") == "BOOL" && it.has("id") }
+          ?: continue
+        guardable["$pk:$dk"] = a.optString("name").ifBlank { "Air conditioner" } to row
+        guards["$pk:$dk"] = RoutineOperations.hasPowerGuard(draft, pk, dk)
+      }
     } catch (e: Exception) {
       loadError = "Couldn't load this model's settings. Check your connection and try again.\n\n${e.message ?: ""}"
     }
@@ -201,6 +217,7 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
     onPrimary = {
       try {
         f.apply()
+        RoutineOperations.applyPowerGuards(f.draft, guardable.mapValues { it.value.first }, guards.filterValues { it }.keys.associateWith { guardable[it]!!.second })
         reviewDraft(f.draft)
       } catch (e: Exception) {
         problem = e.message ?: "Check the settings and try again."
@@ -230,6 +247,23 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
       Banner("${f.otherTriggers} device or compound trigger${if (f.otherTriggers > 1) "s are" else " is"} kept unchanged.", Coolhome.colors.brand)
     }
     ActiveHoursEditor(f.hours)
+    if (guardable.isNotEmpty()) {
+      Spacer(Modifier.height(18.dp))
+      SectionLabel("Only if it's already on")
+      Group {
+        guardable.entries.toList().forEachIndexed { i, (key, v) ->
+          if (i > 0) net.coolhome.companion.ui.components.GroupDivider()
+          val on = guards[key] == true
+          ListRow(
+            v.first,
+            subtitle = if (on) "If it's off at that moment, nothing happens" else "Set (and switched on) every time",
+            icon = Icons.Rounded.PlayArrow,
+            chevron = false,
+            trailing = { net.coolhome.companion.ui.components.CoolSwitch(on, { guards[key] = it }) },
+          )
+        }
+      }
+    }
     f.sections.forEach { (device, fields) ->
       Spacer(Modifier.height(18.dp))
       SectionLabel(device)
@@ -240,6 +274,7 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
       ListRow("Test the steps now", subtitle = "Runs them once on your AC without saving", icon = Icons.Rounded.PlayArrow, enabled = !busy, onClick = {
         try {
           f.apply()
+          RoutineOperations.applyPowerGuards(f.draft, guardable.mapValues { it.value.first }, guards.filterValues { it }.keys.associateWith { guardable[it]!!.second })
           RoutineOperations.validateDraft(f.draft, f.schemas, f.original, copy)
           testing = JSONObject(f.draft.toString())
         } catch (e: Exception) {

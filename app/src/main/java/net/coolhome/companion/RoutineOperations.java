@@ -814,6 +814,60 @@ public final class RoutineOperations {
         .put("tempUnitValue", "0");
   }
 
+  /** True when [draft] has a "power is on" condition for this AC (the "only if it's already on" guard). */
+  public static boolean hasPowerGuard(JSONObject draft, String pk, String dk) {
+    JSONArray c = draft.optJSONArray("conditions");
+    if (c != null)
+      for (int i = 0; i < c.length(); i++) if (isPowerGuard(c.optJSONObject(i), pk, dk)) return true;
+    return false;
+  }
+
+  private static boolean isPowerGuard(JSONObject c, String pk, String dk) {
+    if (c == null || c.optInt("type", -1) != 0) return false;
+    if (!pk.equals(c.optString("productKey")) || !dk.equals(c.optString("deviceKey"))) return false;
+    JSONArray p = c.optJSONArray("property");
+    if (p == null || p.length() != 1) return false;
+    JSONObject r = p.optJSONObject(0);
+    return r != null && "switch".equals(r.optString("code")) && "==".equals(r.optString("compare")) && "true".equals(r.optString("value"));
+  }
+
+  /**
+   * Makes [draft] run its AC steps only when those ACs are already on: adds or removes a "power is on"
+   * condition per AC ("pk:dk" → power-condition row, names by the same key) and requires every condition. Existing
+   * conditions are kept as they are. Refuses combinations that would change what else triggers it.
+   */
+  public static void applyPowerGuards(JSONObject draft, Map<String, String> names, Map<String, JSONObject> wanted) throws Exception {
+    JSONArray old = draft.getJSONArray("conditions");
+    JSONArray kept = new JSONArray();
+    boolean hadGuard = false;
+    for (int i = 0; i < old.length(); i++) {
+      JSONObject c = old.getJSONObject(i);
+      boolean guard = isPowerGuard(c, c.optString("productKey"), c.optString("deviceKey"));
+      if (guard) hadGuard = true;
+      else kept.put(c);
+    }
+    int timers = 0, others = 0;
+    for (int i = 0; i < kept.length(); i++) {
+      if (kept.getJSONObject(i).has("timer")) timers++;
+      else others++;
+    }
+    if (!wanted.isEmpty()) {
+      if (timers > 1)
+        throw new IllegalArgumentException("\"Only if it's already on\" works with one time. Make a separate automation for each time.");
+      if (others > 0 && draft.optInt("conditionType", MATCH_ANY) != MATCH_ALL && !hadGuard)
+        throw new IllegalArgumentException("This automation runs when any of its conditions happens, so \"Only if it's already on\" would change when it runs. Make a new one with + › \"Change an AC only if it's on\".");
+      for (Map.Entry<String, JSONObject> e : wanted.entrySet()) {
+        String[] k = e.getKey().split(":", 2);
+        kept.put(deviceCondition(k[0], k[1], names.get(e.getKey()), e.getValue(), "==", "true"));
+      }
+      draft.put("conditionType", MATCH_ALL);
+    } else if (hadGuard && kept.length() <= 1) {
+      draft.put("conditionType", MATCH_ANY);
+    }
+    draft.put("conditions", kept);
+    resort(draft);
+  }
+
   /** Numbers conditions and actions 1..n in list order (official SORT_START = 1). */
   public static JSONObject resort(JSONObject draft) throws JSONException {
     for (String key : new String[] {"conditions", "actions"}) {

@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Map;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONArray;
@@ -313,6 +314,40 @@ public final class RoutineCreateOfflineTest {
     check(canon(new JSONObject(conn[0].body())).equals(canon(expected)), "automation/save body\n" + conn[0].body());
     check(conn[0].getRequestProperty("Content-Type").startsWith("application/json"), "json body");
 
+    // "Only if it's already on": at 18:00, AND power is on → set 24 °C (all-of, one time).
+    JSONObject guarded = RoutineOperations.newAutomation("Evening 24", RoutineOperations.MATCH_ALL, PLUS3);
+    guarded.getJSONArray("conditions").put(RoutineOperations.timerCondition("18:00", new HashSet<>(Arrays.asList(1, 2, 3, 4, 5, 6, 7)), PLUS3));
+    JSONObject powerOn = RoutineOperations.deviceCondition("pe12je", "dk1", "Living room", SceneDraft.property(schema, "switch"), "==", "true");
+    guarded.getJSONArray("conditions").put(powerOn);
+    guarded.getJSONArray("actions").put(RoutineOperations.deviceAction("pe12je", "dk1", "Living room", schema, settings("switch", "true", "temp_set", "24", "temp_unit", "0")));
+    RoutineOperations.resort(guarded);
+    RoutineOperations.validateDraft(guarded, schemas, null, true);
+    check(guarded.getInt("conditionType") == RoutineOperations.MATCH_ALL, "guarded rule is all-of");
+    JSONObject pp = powerOn.getJSONArray("property").getJSONObject(0);
+    check(powerOn.getInt("type") == 0 && pp.getString("code").equals("switch") && pp.getString("compare").equals("==") && pp.getString("value").equals("true"), "power-is-on condition " + powerOn);
+
+    // Editing an existing rule: add the guard, keep the time, re-apply is idempotent, remove restores any-of.
+    JSONObject existing = RoutineOperations.newAutomation("Evening", RoutineOperations.MATCH_ANY, PLUS3);
+    existing.getJSONArray("conditions").put(RoutineOperations.timerCondition("18:00", new HashSet<>(Arrays.asList(1, 2, 3)), PLUS3));
+    existing.getJSONArray("actions").put(RoutineOperations.deviceAction("pe12je", "dk1", "Living room", schema, settings("switch", "true", "temp_set", "24", "temp_unit", "0")));
+    Map<String, String> names = new HashMap<>();
+    names.put("pe12je:dk1", "Living room");
+    Map<String, JSONObject> guardRows = new HashMap<>();
+    guardRows.put("pe12je:dk1", SceneDraft.property(schema, "switch"));
+    RoutineOperations.applyPowerGuards(existing, names, guardRows);
+    RoutineOperations.applyPowerGuards(existing, names, guardRows);
+    check(existing.getInt("conditionType") == RoutineOperations.MATCH_ALL && existing.getJSONArray("conditions").length() == 2, "guard added once " + existing);
+    check(RoutineOperations.hasPowerGuard(existing, "pe12je", "dk1") && existing.getJSONArray("conditions").getJSONObject(0).has("timer"), "time kept first");
+    RoutineOperations.validateDraft(existing, schemas, null, false);
+    RoutineOperations.applyPowerGuards(existing, names, new HashMap<>());
+    check(existing.getInt("conditionType") == RoutineOperations.MATCH_ANY && existing.getJSONArray("conditions").length() == 1 && !RoutineOperations.hasPowerGuard(existing, "pe12je", "dk1"), "guard removed");
+    JSONObject twoTimes = new JSONObject(existing.toString());
+    twoTimes.getJSONArray("conditions").put(RoutineOperations.timerCondition("20:00", new HashSet<>(), PLUS3));
+    rejects(wrap(() -> RoutineOperations.applyPowerGuards(twoTimes, names, guardRows)), "one time");
+    JSONObject anyOf = new JSONObject(existing.toString());
+    anyOf.getJSONArray("conditions").put(RoutineOperations.deviceCondition("pe12je", "dk1", "Living room", roomTemp0(schema), ">", "28"));
+    rejects(wrap(() -> RoutineOperations.applyPowerGuards(anyOf, names, guardRows)), "any of");
+
     // Run-a-scene action and a device-state condition, any-of.
     JSONObject roomTemp = SceneDraft.property(schema, "room_temp");
     JSONObject mixed = RoutineOperations.newAutomation("Hot room", RoutineOperations.MATCH_ANY, PLUS3);
@@ -532,5 +567,9 @@ public final class RoutineCreateOfflineTest {
       RoutineOperations.validateDraft(draft, schemas, null, true);
       check(true, "both offset spellings validate");
     }
+  }
+
+  private static JSONObject roomTemp0(JSONObject schema) throws Exception {
+    return SceneDraft.property(schema, "room_temp");
   }
 }
