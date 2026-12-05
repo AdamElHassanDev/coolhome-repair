@@ -238,6 +238,22 @@ fun RoutinesScreen(initialTab: String, onEditAutomation: (String, Boolean) -> Un
           },
         )
       }
+      if (!scene) {
+        Spacer(Modifier.height(10.dp))
+        Group {
+          ListRow(
+            "Change an AC only if it's on",
+            subtitle = "E.g. at 18:00 set 24°, but leave it off if it's off",
+            icon = Icons.Rounded.Add,
+            enabled = state.complete,
+            onClick = {
+              picker = null
+              NewAutomationTemplate.onlyIfOn = true
+              onEditAutomation("", true)
+            },
+          )
+        }
+      }
       if (state.complete && templates.isNotEmpty()) {
         Spacer(Modifier.height(20.dp))
         SectionLabel(if (scene) "Or copy the settings of an automation" else "Or duplicate an automation")
