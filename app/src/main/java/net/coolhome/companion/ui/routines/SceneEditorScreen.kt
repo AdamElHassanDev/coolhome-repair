@@ -41,10 +41,14 @@ private class SceneForm(
   var name by mutableStateOf(info.optString("name"))
   var favourite by mutableStateOf(draft.optBoolean("isCommon"))
 
+  /** Index in the official picker (CreateSceneActivity:567 headIndex), or -1 for an icon not in it (kept). */
+  var icon by mutableStateOf((0 until SceneDraft.ICON_COUNT).firstOrNull { SceneDraft.icon(it) == info.optString("icon") } ?: -1)
+
   /** Mirrors the 0.4 scene editor bindings (typed values via SceneDraft). */
   fun apply() {
     info.put("name", name.trim())
     draft.put("isCommon", favourite)
+    if (icon >= 0) info.put("icon", SceneDraft.icon(icon))
     for ((_, fields) in sections) for (f in fields) {
       when (f) {
         is PropField.Choice -> {
@@ -96,10 +100,15 @@ private fun buildSceneForm(draft: JSONObject, original: JSONObject?, schemas: Ma
 
 @Composable
 fun SceneEditorScreen(sceneId: String?, fromAutomationId: String?, onDone: () -> Unit) {
+  // Neither an existing scene nor a source automation: build one from scratch.
+  if (sceneId == null && fromAutomationId == null) {
+    NewSceneScreen(onDone)
+    return
+  }
   val store = AppGraph.routines ?: return
   val creating = sceneId == null
   // Snapshot once: the editor works against the copy it was opened with (the fingerprint guard checks it).
-  val baseline = remember { val state = store.state.value; if (creating) state.automations.firstOrNull { it.id == fromAutomationId }?.let { it.fid to it.entry } else state.scenes.firstOrNull { it.id == sceneId }?.let { it.fid to it.entry } }
+  var baseline by remember { mutableStateOf(run { val state = store.state.value; if (creating) state.automations.firstOrNull { it.id == fromAutomationId }?.let { it.fid to it.entry } else state.scenes.firstOrNull { it.id == sceneId }?.let { it.fid to it.entry } }) }
   var form by remember { mutableStateOf<SceneForm?>(null) }
   var loadError by remember { mutableStateOf<String?>(null) }
   var attempt by remember { mutableStateOf(0) }
@@ -107,6 +116,7 @@ fun SceneEditorScreen(sceneId: String?, fromAutomationId: String?, onDone: () ->
   var problem by remember { mutableStateOf<String?>(null) }
   var result by remember { mutableStateOf<RoutineResult?>(null) }
   var busy by remember { mutableStateOf(false) }
+  var favouriteResult by remember { mutableStateOf<RoutineResult?>(null) }
   val scope = rememberCoroutineScope()
   val title = if (creating) "New scene" else "Edit scene"
 
@@ -129,7 +139,8 @@ fun SceneEditorScreen(sceneId: String?, fromAutomationId: String?, onDone: () ->
   }
 
   val f = form
-  if (f == null || baseline == null) {
+  val base = baseline
+  if (f == null || base == null) {
     LoadingEditor(title, loadError, onDone) { attempt++ }
     return
   }
@@ -153,8 +164,35 @@ fun SceneEditorScreen(sceneId: String?, fromAutomationId: String?, onDone: () ->
     NameField(f.name, 20) { f.name = it }
     Spacer(Modifier.height(12.dp))
     Group {
-      ListRow("Favourite", subtitle = "Shown on Home for quick access", icon = Icons.Rounded.Star, iconTint = Coolhome.colors.warn, chevron = false, trailing = { CoolSwitch(f.favourite, { f.favourite = it }) })
+      ListRow(
+        "Favourite",
+        subtitle = if (creating) "Shown on Home for quick access" else "Shown on Home. Changes right away.",
+        icon = Icons.Rounded.Star,
+        iconTint = Coolhome.colors.warn,
+        chevron = false,
+        trailing = {
+          CoolSwitch(f.favourite, { on ->
+            if (creating) f.favourite = on
+            else if (!busy) {
+              // Official editor: the star is sent at once with batchAdd/DeleteCommonScene (CreateSceneActivity:203-213).
+              busy = true
+              scope.launch {
+                val r = store.favourite(base.first, base.second, on)
+                busy = false
+                val fresh = store.state.value.scenes.firstOrNull { it.id == sceneId }
+                if (r is RoutineResult.Done && r.confirmed && fresh != null) {
+                  f.favourite = on
+                  baseline = fresh.fid to fresh.entry
+                } else favouriteResult = r
+              }
+            }
+          })
+        },
+      )
     }
+    FieldLabel("Icon")
+    if (f.icon < 0) Text("This scene uses an icon that isn't in the list. It's kept unless you pick one.", style = Type.caption, color = Coolhome.colors.inkFaint, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
+    SceneIconPicker(f.icon) { f.icon = it }
     f.sections.forEach { (device, fields) ->
       Spacer(Modifier.height(18.dp))
       SectionLabel(device)
@@ -172,7 +210,7 @@ fun SceneEditorScreen(sceneId: String?, fromAutomationId: String?, onDone: () ->
       onConfirm = {
         busy = true
         scope.launch {
-          val r = store.scene(baseline.first, baseline.second, f.draft, if (creating) "create" else "edit")
+          val r = store.scene(base.first, base.second, f.draft, if (creating) "create" else "edit")
           busy = false
           review = false
           result = r
@@ -182,6 +220,7 @@ fun SceneEditorScreen(sceneId: String?, fromAutomationId: String?, onDone: () ->
       busy = busy,
       details = { ActionsGroup(RoutinesStore.sceneActions(f.draft)) },
     )
+  favouriteResult?.let { r -> MessageSheet(r.title(), r.detail()) { favouriteResult = null } }
   problem?.let { MessageSheet("Check the scene", it) { problem = null } }
   result?.let { r ->
     when (r) {

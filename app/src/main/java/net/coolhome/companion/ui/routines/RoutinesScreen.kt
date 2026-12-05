@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
@@ -68,6 +69,7 @@ import net.coolhome.companion.data.Automation
 import net.coolhome.companion.data.RoutineResult
 import net.coolhome.companion.data.RoutinesState
 import net.coolhome.companion.data.Scene
+import net.coolhome.companion.data.zoneLabel
 import net.coolhome.companion.ui.components.Banner
 import net.coolhome.companion.ui.components.ConfirmSheet
 import net.coolhome.companion.ui.components.CoolSwitch
@@ -109,6 +111,13 @@ fun RoutinesScreen(initialTab: String, onEditAutomation: (String, Boolean) -> Un
   var result by remember { mutableStateOf<RoutineResult?>(null) }
   var json by remember { mutableStateOf<Pair<String, String>?>(null) }
   val scope = rememberCoroutineScope()
+  var history by remember { mutableStateOf<Triple<String?, String, Pair<String, Boolean>>?>(null) } // fid, id, (name, scene)
+  var allHistory by remember { mutableStateOf<Boolean?>(null) } // true = automations tab
+  allHistory?.let { automations ->
+    androidx.activity.compose.BackHandler { allHistory = null }
+    net.coolhome.companion.ui.household.RunLogScreen(onBack = { allHistory = null }, initialAutomations = automations)
+    return
+  }
   LaunchedEffect(Unit) { if (!state.refreshing && (state.fromCache || state.backup == null || System.currentTimeMillis() - state.updatedAtMs > 60_000)) store.refresh() }
 
   fun go(block: suspend () -> RoutineResult) {
@@ -130,7 +139,7 @@ fun RoutinesScreen(initialTab: String, onEditAutomation: (String, Boolean) -> Un
             EmptyState(
               Icons.Rounded.Schedule,
               if (state.complete) "No automations yet" else "Couldn't load automations",
-              if (state.complete) "Create one from an existing set of AC settings with the + button." else "Pull down to try again. Nothing was changed.",
+              if (state.complete) "Tap + to run your AC at set times or when the room gets too warm." else "Pull down to try again. Nothing was changed.",
             )
           }
         homeGrouped(state, state.automations.map { it.home to it }) { a ->
@@ -171,6 +180,8 @@ fun RoutinesScreen(initialTab: String, onEditAutomation: (String, Boolean) -> Un
         GroupDivider()
         ListRow("Save as a scene", subtitle = "Same AC settings, run with a tap", icon = Icons.Rounded.TouchApp, enabled = live.complete && state.complete, onClick = { openAutomation = null; onEditScene(null, live.id) })
         GroupDivider()
+        ListRow("History", subtitle = "When it ran and what happened", icon = Icons.Rounded.History, onClick = { openAutomation = null; history = Triple(live.fid, live.id, live.name to false) })
+        GroupDivider()
         ListRow("View raw configuration", icon = Icons.Rounded.Code, onClick = { json = live.name to (live.detail?.toString(2) ?: "{}") })
       }
       Spacer(Modifier.height(12.dp))
@@ -178,7 +189,7 @@ fun RoutinesScreen(initialTab: String, onEditAutomation: (String, Boolean) -> Un
         ListRow("Delete automation", icon = Icons.Rounded.Delete, iconTint = Coolhome.colors.danger, titleColor = Coolhome.colors.danger, chevron = false, enabled = state.complete && state.busyId == null, onClick = { openAutomation = null; pending = Pending.Delete(live) })
       }
       Spacer(Modifier.height(8.dp))
-      Text("Runs in the Coolhome cloud, so your phone doesn't need to be on.", style = Type.caption, color = Coolhome.colors.inkFaint, modifier = Modifier.padding(8.dp))
+      Text("Runs in the cloud, so your phone doesn't need to be on.", style = Type.caption, color = Coolhome.colors.inkFaint, modifier = Modifier.padding(8.dp))
     }
   }
 
@@ -189,6 +200,8 @@ fun RoutinesScreen(initialTab: String, onEditAutomation: (String, Boolean) -> Un
       Group {
         ListRow("Edit", icon = Icons.Rounded.Edit, enabled = state.complete && s.data != null, onClick = { openScene = null; onEditScene(s.id, null) })
         GroupDivider()
+        ListRow("History", subtitle = "When it ran and what happened", icon = Icons.Rounded.History, onClick = { openScene = null; history = Triple(s.fid, s.id, s.name to true) })
+        GroupDivider()
         ListRow("View raw configuration", icon = Icons.Rounded.Code, onClick = { json = s.name to (s.data?.toString(2) ?: "{}") })
       }
       Spacer(Modifier.height(12.dp))
@@ -198,27 +211,46 @@ fun RoutinesScreen(initialTab: String, onEditAutomation: (String, Boolean) -> Un
     }
   }
 
+  history?.let { (fid, id, meta) ->
+    RoutineHistorySheet(fid, id, meta.first, meta.second, onDismiss = { history = null }, onAll = { history = null; allHistory = !meta.second })
+  }
+
   picker?.let { kind ->
     val templates = state.automations.filter { it.complete && it.fid != null }
+    val scene = kind == "scene"
     Sheet(
       { picker = null },
-      title = if (kind == "scene") "New scene" else "New automation",
+      title = if (scene) "New scene" else "New automation",
       subtitle =
-        if (kind == "scene") "Start from the AC settings of an existing automation. The schedule isn't copied, and nothing runs when you save."
-        else "Start from an existing automation's AC settings, then change the time, days and settings.",
+        if (scene) "Pick the air conditioners and the settings to apply. Nothing runs when you save."
+        else "Choose when it runs and what it does to your air conditioners.",
     ) {
       if (!state.complete) Banner("Routines are still loading. Pull down to refresh first.", Coolhome.colors.warn)
-      else if (templates.isEmpty()) Banner("There's no existing automation to start from. Create one in the Philips Coolhome app first.", Coolhome.colors.warn)
-      else
+      Group {
+        ListRow(
+          "Start from scratch",
+          subtitle = if (scene) "Choose each AC and its settings" else "Set a time or an AC condition, then the settings",
+          icon = Icons.Rounded.Add,
+          enabled = state.complete,
+          onClick = {
+            picker = null
+            if (scene) onEditScene(null, null) else onEditAutomation("", true)
+          },
+        )
+      }
+      if (state.complete && templates.isNotEmpty()) {
+        Spacer(Modifier.height(20.dp))
+        SectionLabel(if (scene) "Or copy the settings of an automation" else "Or duplicate an automation")
         Group {
           templates.forEachIndexed { i, a ->
             if (i > 0) GroupDivider()
-            ListRow(a.name, subtitle = summary(a.actions), icon = Icons.Rounded.Schedule, onClick = {
+            ListRow(a.name, subtitle = summary(a.actions), icon = Icons.Rounded.ContentCopy, onClick = {
               picker = null
-              if (kind == "scene") onEditScene(null, a.id) else onEditAutomation(a.id, true)
+              if (scene) onEditScene(null, a.id) else onEditAutomation(a.id, true)
             })
           }
         }
+      }
     }
   }
 
@@ -423,7 +455,7 @@ fun ActionsGroup(actions: List<ActionLine>) {
 }
 
 fun scheduleText(a: Automation): String {
-  val parts = a.schedules.map { "${it.time} · ${it.daysLabel} · UTC${it.zone}" }.toMutableList()
+  val parts = a.schedules.map { "${it.time} · ${it.daysLabel} · ${zoneLabel(it.zone)}" }.toMutableList()
   if (a.otherTriggers > 0) parts += "${a.otherTriggers} device or compound trigger${if (a.otherTriggers > 1) "s" else ""}"
   val status = when (a.enabled) { true -> "On"; false -> "Off"; null -> "Status unknown" }
   return (listOf(status) + parts).joinToString("\n")
