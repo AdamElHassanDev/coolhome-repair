@@ -88,7 +88,7 @@ fun FavouriteScenesRow(onScene: (String) -> Unit) {
           Box(Modifier.size(36.dp).clip(CircleShape).background(Coolhome.colors.sunken), contentAlignment = Alignment.Center) {
             if (icon != null) SceneIconImage(icon, s.name.take(1)) else Text(s.name.take(1), style = Type.captionStrong, color = Coolhome.colors.inkSoft)
           }
-          Text(s.name, style = Type.captionStrong, color = Coolhome.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 10.dp))
+          Text(s.name, style = Type.captionStrong, color = Coolhome.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp).padding(start = 10.dp))
         }
       }
     }

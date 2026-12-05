@@ -367,8 +367,6 @@ private fun AutomationCard(a: Automation, busy: Boolean, locked: Boolean, onTogg
           listOfNotNull(sched?.daysLabel, a.name).joinToString("  ·  "),
           style = Type.captionStrong,
           color = Coolhome.colors.inkSoft,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
         )
       }
       Box(Modifier.size(width = 60.dp, height = 48.dp), contentAlignment = Alignment.Center) {
@@ -396,7 +394,7 @@ private fun SceneCard(s: Scene, busy: Boolean, locked: Boolean, onRun: () -> Uni
     Row(verticalAlignment = Alignment.CenterVertically) {
       Column(Modifier.weight(1f)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-          Text(s.name, style = Type.headline, color = Coolhome.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+          Text(s.name, style = Type.headline, color = Coolhome.colors.ink, modifier = Modifier.weight(1f, fill = false))
           if (s.favourite) {
             Spacer(Modifier.width(6.dp))
             Icon(Icons.Rounded.Star, "Favourite", tint = Coolhome.colors.warn, modifier = Modifier.size(16.dp))

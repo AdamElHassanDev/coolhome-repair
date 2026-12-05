@@ -206,7 +206,7 @@ private fun DeviceCard(d: Device, controller: Ac, modifier: Modifier, onOpen: ()
   ) {
     Row(verticalAlignment = Alignment.Top) {
       Column(Modifier.weight(1f)) {
-        Text(d.name, style = Type.title, color = Coolhome.colors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(d.name, style = Type.title, color = Coolhome.colors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
         val rooms by net.coolhome.companion.data.HouseholdStore.deviceRooms.collectAsStateWithLifecycle()
         rooms[d.id]?.let { Text(it, style = Type.caption, color = Coolhome.colors.inkSoft) }
         Spacer(Modifier.height(6.dp))
@@ -234,7 +234,7 @@ private fun DeviceCard(d: Device, controller: Ac, modifier: Modifier, onOpen: ()
     }
     if (activity != null) {
       Spacer(Modifier.height(10.dp))
-      Text(activity, style = Type.caption, color = Coolhome.colors.inkSoft, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(activity, style = Type.caption, color = Coolhome.colors.inkSoft)
     }
     net.coolhome.companion.ui.device.FaultBanner(s, Modifier.padding(top = 12.dp))
   }

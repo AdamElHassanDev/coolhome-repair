@@ -135,10 +135,10 @@ fun ListRow(
       Spacer(Modifier.width(14.dp))
     }
     Column(Modifier.weight(1f)) {
-      Text(title, style = Type.bodyStrong, color = titleColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
+      Text(title, style = Type.bodyStrong, color = titleColor)
       if (subtitle != null) {
         Spacer(Modifier.height(2.dp))
-        Text(subtitle, style = Type.caption, color = Coolhome.colors.inkSoft, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, style = Type.caption, color = Coolhome.colors.inkSoft)
       }
     }
     trailing?.invoke(this)
