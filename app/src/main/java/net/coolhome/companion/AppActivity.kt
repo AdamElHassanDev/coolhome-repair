@@ -35,6 +35,8 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,13 +72,24 @@ import net.coolhome.companion.ui.theme.CoolhomeTheme
 import net.coolhome.companion.ui.theme.Radii
 import net.coolhome.companion.ui.theme.Type
 
+/** A screen to open once the app is ready (e.g. from a notification). */
+object PendingOpen {
+  val route = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+}
+
 class AppActivity : ComponentActivity() {
+  override fun onNewIntent(intent: android.content.Intent) {
+    super.onNewIntent(intent)
+    if (intent.getStringExtra("open") == "messages") PendingOpen.route.value = "messages"
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
       navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
     )
     super.onCreate(savedInstanceState)
+    if (intent?.getStringExtra("open") == "messages") PendingOpen.route.value = "messages"
     setContent {
       val hide by AppGraph.prefs.hideContent.collectAsStateWithLifecycle()
       LaunchedEffect(hide) {
@@ -84,7 +97,18 @@ class AppActivity : ComponentActivity() {
       }
       CoolhomeTheme {
         val signedIn by AppGraph.signedIn.collectAsStateWithLifecycle()
-        Crossfade(signedIn, label = "auth") { if (it) AppNav() else LoginScreen() }
+        val login by AppGraph.login.collectAsStateWithLifecycle()
+        val showApp = signedIn && !login.adding
+        Crossfade(showApp, label = "auth") {
+          if (it) {
+            val session by AppGraph.session.collectAsStateWithLifecycle()
+            androidx.compose.runtime.key(session) { AppNav() }
+          }
+          else {
+            androidx.activity.compose.BackHandler(enabled = login.adding) { AppGraph.cancelLogin() }
+            LoginScreen()
+          }
+        }
       }
     }
   }
@@ -111,6 +135,10 @@ private val tabs =
 @Composable
 private fun AppNav() {
   val nav = rememberNavController()
+  val pending by PendingOpen.route.collectAsStateWithLifecycle()
+  LaunchedEffect(pending) {
+    pending?.let { r -> PendingOpen.route.value = null; runCatching { nav.navigate(r) } }
+  }
   val entry by nav.currentBackStackEntryAsState()
   val route = entry?.destination?.route
   val onTab = tabs.any { it.route == route } || route == null
@@ -128,7 +156,13 @@ private fun AppNav() {
           onDevice = { nav.navigate("device/${it.id}") },
           onRoutines = { nav.switchTab("routines?tab=automations") },
           onScene = { nav.switchTab("routines?tab=scenes") },
+          onAdd = { nav.navigate("add") },
         )
+      }
+      composable("add") {
+        var added by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+        net.coolhome.companion.pairing.AddDeviceScreen(onClose = { nav.popBackStack() }, onAdded = { added = it })
+        added?.let { net.coolhome.companion.ui.components.MessageSheet("AC added", it) { added = null; nav.popBackStack() } }
       }
       composable(
         Routes.ROUTINES,
@@ -142,7 +176,12 @@ private fun AppNav() {
           onEditScene = { id, from -> nav.navigate("scene?id=${id ?: ""}&from=${from ?: ""}") },
         )
       }
-      composable(Routes.ACCOUNT, enterTransition = { fadeIn(tween(200)) }, exitTransition = { fadeOut(tween(150)) }) { AccountScreen() }
+      composable(Routes.ACCOUNT, enterTransition = { fadeIn(tween(200)) }, exitTransition = { fadeOut(tween(150)) }) { AccountScreen(onHousehold = { nav.navigate(it) }) }
+      composable("household") { net.coolhome.companion.ui.household.HouseholdScreen(onBack = { nav.popBackStack() }) }
+      composable("messages") { net.coolhome.companion.ui.household.MessagesScreen(onBack = { nav.popBackStack() }) }
+      composable("runlogs") { net.coolhome.companion.ui.household.RunLogScreen(onBack = { nav.popBackStack() }) }
+      composable("help") { net.coolhome.companion.ui.household.HelpScreen(onBack = { nav.popBackStack() }, onFeedback = { nav.navigate("feedback") }) }
+      composable("feedback") { net.coolhome.companion.ui.household.FeedbackScreen(onBack = { nav.popBackStack() }) }
       composable(Routes.DEVICE, arguments = listOf(navArgument("id") { type = NavType.StringType })) { e ->
         val id = e.arguments?.getString("id")
         val devices by AppGraph.devices.collectAsStateWithLifecycle()
