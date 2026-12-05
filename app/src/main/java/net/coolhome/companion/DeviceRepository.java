@@ -825,8 +825,10 @@ public final class DeviceRepository implements AutoCloseable {
   private void dispatch(String code) {
     dispatchJobs.remove(code);
     if (!desired.containsKey(code)) return;
+    // Changes go one at a time, except that a newer choice for the same setting replaces the
+    // one still waiting (the store marks it superseded), so a choice can always be changed.
     for (StateStore.Command pending : store.snapshot(id).commands)
-      if (pending.isPending()) {
+      if (pending.isPending() && !code.equals(pending.field)) {
         scheduleDispatch(code, 250);
         return;
       }

@@ -126,6 +126,22 @@ class AcState(
       (code != "temp_set" || value("temp_unit")?.toString().let { it == "0" || it == "1" })
   }
 
+  /**
+   * The AC reported this setting recently, but with a value its schema doesn't list (e.g. an
+   * undocumented airflow direction). It can still be changed to a listed value.
+   */
+  fun unrecognised(code: String): Boolean =
+    live && snapshot?.fields?.get(code)?.freshness == StateStore.Freshness.INVALID
+
+  /** [supported], or reported with an unrecognised value (so the user can pick a known one). */
+  fun changeable(code: String): Boolean {
+    if (supported(code)) return true
+    if (!controllable || !unrecognised(code)) return false
+    val prop = profile?.properties?.get(code) ?: return false
+    val cap = snapshot?.capabilities?.get(code) ?: return false
+    return prop.controlEnabled && cap.writable
+  }
+
   fun options(code: String): List<Pair<String, String>> =
     profile?.properties?.get(code)?.enums?.entries?.map { it.key to it.value } ?: emptyList()
 

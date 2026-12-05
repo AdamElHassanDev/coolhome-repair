@@ -743,6 +743,8 @@ private fun StatusLine(s: AcState, onRetry: () -> Unit) {
   val pendingCount = s.snapshot?.commands?.count { it.isPending } ?: 0
   val (text, color) =
     when {
+      failure != null && failure.status == net.coolhome.core.StateStore.CommandStatus.TIMED_OUT ->
+        "The AC didn't confirm the ${net.coolhome.companion.data.RoutinesStore.settingName(failure.field, failure.field).lowercase()} change. It may not support that option." to Coolhome.colors.warn
       failure != null -> (failure.error ?: "The AC didn't confirm the last change.") to Coolhome.colors.danger
       pendingCount > 1 -> "Applying $pendingCount settings…" to Coolhome.colors.inkSoft
       pendingCount == 1 || s.targetQueued -> "Waiting for the AC to confirm…" to Coolhome.colors.inkSoft
@@ -990,7 +992,7 @@ private fun AirflowRow(
 ) {
   val selected = s.value(code)?.toString() ?: s.shown(code)?.toString()
   val pending = s.pending(code)?.desiredValue?.toString()
-  val enabled = s.supported(code) && enabledHere
+  val enabled = s.changeable(code) && enabledHere
   Column(Modifier.padding(vertical = 14.dp)) {
     Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
       Icon(icon, null, tint = accent, modifier = Modifier.size(20.dp))
@@ -1008,7 +1010,7 @@ private fun AirflowRow(
             .clip(Radii.pill)
             .background(bg)
             .semantics { stateDescription = if (isSel) "Selected" else "" }
-            .pressable(enabled = enabled && chipEnabled(k) && !isSel && pending == null, role = Role.RadioButton) { controller.send(code, k) }
+            .pressable(enabled = enabled && chipEnabled(k) && !isSel && pending != k, role = Role.RadioButton) { controller.send(code, k) }
             .alpha(if ((enabled && chipEnabled(k)) || isSel) 1f else 0.5f)
             .padding(horizontal = 16.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -1021,7 +1023,7 @@ private fun AirflowRow(
         }
       }
     }
-    note?.let { Text(it, style = Type.caption, color = Coolhome.colors.inkSoft, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) }
+    (if (s.unrecognised(code)) "Your AC reports a setting here that the app doesn't recognise. Pick one to set it." else note)?.let { Text(it, style = Type.caption, color = Coolhome.colors.inkSoft, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) }
   }
 }
 
@@ -1069,7 +1071,7 @@ fun Segmented(
             contentDescription = o.label
             stateDescription = if (isSel) "Selected" else ""
           }
-          .pressable(enabled = enabled && !isSel && pending == null && o.key !in disabledKeys, role = Role.RadioButton) { onSelect(o.key) }
+          .pressable(enabled = enabled && !isSel && pending != o.key && o.key !in disabledKeys, role = Role.RadioButton) { onSelect(o.key) }
           .alpha(if ((enabled && o.key !in disabledKeys) || isSel) 1f else 0.45f),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
