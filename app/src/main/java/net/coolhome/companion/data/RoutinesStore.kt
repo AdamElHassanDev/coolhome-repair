@@ -139,7 +139,10 @@ class RoutinesStore(context: Context, private val dir: File, tokens: TokenSource
       val r =
         withContext(Dispatchers.IO) {
           runCatching {
-            val fresh = repository.backupAll()
+            // Debug demo: sample routines from the debug assets, nothing from the cloud.
+            val fresh =
+              if (AppGraph.demo) JSONObject(AppGraph.app.assets.open("demo-routines.json").bufferedReader().readText()).put("finishedAtEpochMs", System.currentTimeMillis())
+              else repository.backupAll()
             // Only complete reads are worth keeping; a partial one must never push a good copy out.
             if (fresh.optBoolean("complete")) {
               save("inspection", fresh)
@@ -664,7 +667,10 @@ class RoutinesStore(context: Context, private val dir: File, tokens: TokenSource
           continue
         }
         val name = a.optString("name", "Device")
-        out += ActionLine(if (a.optInt("type") == 3) "$name (group)" else name, settings(props), null)
+        val values = settings(props)
+        // No power in the step: "Keep same" (an AC that's off stays off).
+        val shown = if (values.none { it.first == "Power" }) listOf("Power" to "Keep same") + values else values
+        out += ActionLine(if (a.optInt("type") == 3) "$name (group)" else name, shown, null)
       }
       return out
     }

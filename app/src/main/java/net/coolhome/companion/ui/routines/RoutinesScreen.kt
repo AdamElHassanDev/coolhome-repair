@@ -445,7 +445,7 @@ fun meaningful(actions: List<ActionLine>): List<Pair<String, String>> =
 
 private fun chipText(k: String, v: String) =
   when (k) {
-    "Power" -> if (v == "On") "Turn on" else "Turn off"
+    "Power" -> when (v) { "On" -> "Turn on"; "Keep same" -> "Keep power"; else -> "Turn off" }
     "Temperature", "Mode" -> v
     "Fan" -> "$v fan"
     "" -> v
