@@ -24,11 +24,49 @@ public final class QuecControlClient implements AutoCloseable {
   private static final Set<String> BOOL =
       new HashSet<>(
           Arrays.asList(
-              "switch", "eco", "strong_wind_switch", "silent_wind_switch", "sleep", "display"));
+              "switch",
+              "eco",
+              "strong_wind_switch",
+              "silent_wind_switch",
+              "sleep",
+              "display",
+              // Official panel More sheet (pe12je) and the beep it writes on power-off.
+              "health",
+              "dry",
+              "cleaning",
+              "sterilize",
+              "air_conditioning_buzzer",
+              "diy_sleep_switch",
+              // Aux heat (More sheet, Heat mode only).
+              "heat",
+              // Other schema switches, enabled only after the AC reports them.
+              "child_lock",
+              "3d_air",
+              "new_trend",
+              "in_control",
+              "wind_region",
+              "voice_switch",
+              "rwarea_rl_sweep",
+              "rwarea_ud_sweep",
+              "lwarea_rl_sweep",
+              "lwarea_ud_sweep"));
   private static final Set<String> ENUM =
-      new HashSet<>(Arrays.asList("mode", "fan_speed", "fan_type", "horizontal"));
+      new HashSet<>(
+          Arrays.asList(
+              "mode",
+              "fan_speed",
+              "fan_type",
+              "horizontal",
+              // Official panel More sheet unit toggle (module 1308): 0 °C, 1 °F.
+              "temp_unit",
+              // Schema settings, enabled only after the AC reports them.
+              "temp_display_mode",
+              "sound_source_location",
+              "rwzone_set",
+              "lwzone_set",
+              "fresh_air_damper_setting"));
   private final Set<HttpsURLConnection> active = new HashSet<>();
-  private String token;
+  private TokenSource tokens;
 
   interface ConnectionFactory {
     HttpsURLConnection open(URL url) throws IOException;
@@ -37,18 +75,29 @@ public final class QuecControlClient implements AutoCloseable {
   private final ConnectionFactory connections;
 
   public QuecControlClient(String token) {
-    this(token, url -> (HttpsURLConnection) url.openConnection());
+    this(source(token), url -> (HttpsURLConnection) url.openConnection());
+  }
+
+  public QuecControlClient(TokenSource tokens) {
+    this(tokens, url -> (HttpsURLConnection) url.openConnection());
   }
 
   QuecControlClient(String token, ConnectionFactory connections) {
-    if (token == null
-        || token.trim().isEmpty()
-        || token.length() > 16384
-        || token.indexOf('\r') >= 0
-        || token.indexOf('\n') >= 0)
-      throw new IllegalArgumentException("Valid account session required");
-    this.token = token;
+    this(source(token), connections);
+  }
+
+  QuecControlClient(TokenSource tokens, ConnectionFactory connections) {
+    if (tokens == null) throw new IllegalArgumentException("Valid account session required");
+    this.tokens = tokens;
     this.connections = connections;
+  }
+
+  private static TokenSource source(String token) {
+    try {
+      return TokenSource.fixed(token);
+    } catch (IllegalArgumentException e) {
+      throw new IllegalArgumentException("Valid account session required");
+    }
   }
 
   public JSONObject submit(String pk, String dk, String code, Object nativeValue)
@@ -62,16 +111,30 @@ public final class QuecControlClient implements AutoCloseable {
    */
   public JSONObject submitProperties(
       String pk, String dk, java.util.Map<String, Object> nativeValues) throws IOException {
-    final String authorization;
+    return submitProperties(pk, dk, nativeValues, null);
+  }
+
+  /**
+   * As above, validated against this AC's verified model instead of the built-in list: every
+   * field must be a writable, verified, non-denied TSL property and its value must fit its spec
+   * ({@link ModelProfile#validateWire}). Without a spec, only the built-in list is accepted.
+   */
+  public JSONObject submitProperties(
+      String pk, String dk, java.util.Map<String, Object> nativeValues, ModelProfile spec)
+      throws IOException {
+    final TokenSource source;
     synchronized (this) {
-      if (token == null) throw new IOException("Session closed");
-      authorization = token;
+      if (tokens == null) throw new IOException("Session closed");
+      source = tokens;
     }
-    JSONObject payload = compoundPayload(pk, dk, nativeValues);
+    final String authorization = source.current();
+    if (authorization == null) throw new TokenSource.SessionExpiredException(false);
+    TokenSource.validate(authorization);
+    JSONObject payload = compoundPayload(pk, dk, nativeValues, spec);
     byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
     HttpsURLConnection c = connections.open(new URL(ENDPOINT));
     synchronized (this) {
-      if (token == null) {
+      if (tokens == null) {
         c.disconnect();
         throw new IOException("Session closed");
       }
@@ -93,8 +156,11 @@ public final class QuecControlClient implements AutoCloseable {
         out.write(body);
       }
       int http = c.getResponseCode();
-      if (http < 200 || http >= 300)
+      if (http < 200 || http >= 300) {
+        int session = TokenSource.sessionCode(TokenSource.errorEnvelope(c));
+        if (session != 0) throw TokenSource.rejectedWrite(source, authorization, session);
         throw new IOException("Control submission returned HTTP " + http);
+      }
       if (c.getContentLengthLong() > MAX_RESPONSE)
         throw new IOException("Control response is too large");
       String response;
@@ -104,7 +170,7 @@ public final class QuecControlClient implements AutoCloseable {
         int n;
         while ((n = in.read(buffer)) != -1) {
           synchronized (this) {
-            if (token == null) throw new IOException("Session closed");
+            if (tokens == null) throw new IOException("Session closed");
           }
           if (out.size() + n > MAX_RESPONSE) throw new IOException("Control response is too large");
           out.write(buffer, 0, n);
@@ -112,10 +178,12 @@ public final class QuecControlClient implements AutoCloseable {
         response = new String(out.toByteArray(), StandardCharsets.UTF_8);
       }
       synchronized (this) {
-        if (token == null) throw new IOException("Session closed");
+        if (tokens == null) throw new IOException("Session closed");
       }
       try {
         JSONObject ack = new JSONObject(response);
+        int session = TokenSource.sessionCode(ack);
+        if (session != 0) throw TokenSource.rejectedWrite(source, authorization, session);
         int result = ack.optInt("code", -1);
         if (result != 200)
           throw new IOException("Control submission rejected (code " + result + ")");
@@ -163,6 +231,12 @@ public final class QuecControlClient implements AutoCloseable {
 
   static JSONObject compoundPayload(String pk, String dk, java.util.Map<String, Object> values)
       throws IOException {
+    return compoundPayload(pk, dk, values, null);
+  }
+
+  static JSONObject compoundPayload(
+      String pk, String dk, java.util.Map<String, Object> values, ModelProfile spec)
+      throws IOException {
     id(pk);
     id(dk);
     if (values == null || values.isEmpty() || values.size() > 12)
@@ -170,8 +244,12 @@ public final class QuecControlClient implements AutoCloseable {
     java.util.Map<String, Object> copy = new java.util.LinkedHashMap<>(values);
     JSONArray settings = new JSONArray();
     try {
+      // °F set-points are accepted only beside temp_unit=1, as the panel always sends them.
+      Object unit = copy.get("temp_unit");
+      boolean fahrenheit = unit instanceof Number && ((Number) unit).doubleValue() == 1;
       for (java.util.Map.Entry<String, Object> field : copy.entrySet()) {
-        validate(field.getKey(), field.getValue());
+        if (spec != null) spec.validateWire(field.getKey(), field.getValue(), copy);
+        else validate(field.getKey(), field.getValue(), fahrenheit);
         settings.put(new JSONObject().put(field.getKey(), field.getValue()));
       }
       JSONObject device =
@@ -192,8 +270,8 @@ public final class QuecControlClient implements AutoCloseable {
     }
   }
 
-  private static void validate(String code, Object value) {
-    if (BOOL.contains(code)) {
+  private static void validate(String code, Object value, boolean fahrenheit) {
+    if (BOOL.contains(code) || isCustomSwitch(code)) {
       if (!(value instanceof Boolean))
         throw new IllegalArgumentException("Boolean setting requires a Boolean value");
     } else if (ENUM.contains(code)) {
@@ -210,16 +288,29 @@ public final class QuecControlClient implements AutoCloseable {
                   ? v == 0 || v == 1 || v == 3 || v == 5
                   : "fan_type".equals(code)
                       ? v == 0 || v == 1 || v == 2 || v == 9 || v == 10
-                      : v >= 0 && v <= 3;
+                      : "temp_unit".equals(code) ? v == 0 || v == 1 : v >= 0 && v <= 3;
       if (!valid) throw new IllegalArgumentException("Setting is outside verified values");
     } else if ("temp_set".equals(code)) {
       if (!(value instanceof Number))
         throw new IllegalArgumentException("Temperature requires a numeric value");
       double n = ((Number) value).doubleValue();
-      if (Double.isNaN(n) || Double.isInfinite(n) || n < 16 || n > 31 || n * 2 != Math.rint(n * 2))
+      if (fahrenheit) {
+        if (Double.isNaN(n) || Double.isInfinite(n) || n < 61 || n > 88 || n != Math.rint(n))
+          throw new IllegalArgumentException(
+              "Only verified whole Fahrenheit settings from 61 to 88 are allowed");
+      } else if (Double.isNaN(n)
+          || Double.isInfinite(n)
+          || n < 16
+          || n > 31
+          || n * 2 != Math.rint(n * 2))
         throw new IllegalArgumentException(
             "Only verified Celsius half-degree settings from 16 to 31 are allowed");
     } else throw new IllegalArgumentException("This setting is not enabled for control");
+  }
+
+  /** The panel's custom More switches: any read-write BOOL whose code ends in "_more" (module 804). */
+  static boolean isCustomSwitch(String code) {
+    return code != null && code.endsWith("_more") && code.matches("[A-Za-z0-9_]{1,128}");
   }
 
   private static void id(String v) {
@@ -238,7 +329,7 @@ public final class QuecControlClient implements AutoCloseable {
 
   @Override
   public synchronized void close() {
-    token = null;
+    tokens = null;
     for (HttpsURLConnection c : active) c.disconnect();
     active.clear();
   }

@@ -24,12 +24,20 @@ class DemoAc(context: Context) : Ac() {
   private var message = "Demo: connecting"
   private val queued = HashSet<String>()
   private var ticks = 0
+  private var structs: Map<String, ModelProfile.Observation> = emptyMap()
+  private val readOnly = listOf("air_quality_class", "co2", "load_power_consumption", "running_time")
 
   /** Set to make the next command fail, to preview error states. */
   var failNext = false
 
   init {
     val tsl = JSONObject(context.assets.open("demo-tsl.json").bufferedReader().readText())
+    // Synthetic properties another model might declare, so More settings shows all three kinds of
+    // generic control (switch, choices, stepper) in the demo. Not part of the real pe12je schema.
+    (tsl.optJSONObject("data") ?: tsl).getJSONArray("properties")
+      .put(JSONObject("{\"code\":\"anion\",\"name\":\"Ioniser\",\"dataType\":\"BOOL\",\"subType\":\"RW\"}"))
+      .put(JSONObject("{\"code\":\"gear\",\"name\":\"Power gear\",\"dataType\":\"ENUM\",\"subType\":\"RW\",\"specs\":[{\"value\":\"0\",\"name\":\"Off\"},{\"value\":\"1\",\"name\":\"50%\"},{\"value\":\"2\",\"name\":\"75%\"}]}"))
+      .put(JSONObject("{\"code\":\"humidity_set\",\"name\":\"Target humidity\",\"dataType\":\"INT\",\"subType\":\"RW\",\"specs\":{\"min\":\"40\",\"max\":\"70\",\"step\":\"5\",\"unit\":\"%\"}}"))
     profile = ModelProfile.fromTsl(tsl).verifyCelsiusRange(16.0, 31.0, 0.5, "Demo simulation")
     profile =
       profile.verifyModelControls(
@@ -37,9 +45,20 @@ class DemoAc(context: Context) : Ac() {
         mapOf("fan_type" to profile.properties["fan_type"]!!.enums.keys, "horizontal" to profile.properties["horizontal"]!!.enums.keys),
         "Demo simulation",
       )
-    val caps = LinkedHashMap(profile.capabilities())
-    caps["temp_unit"] = Capability.enumeration(false, profile.properties["temp_unit"]!!.enums.keys, "demo")
-    store.setCapabilities(id, caps)
+    profile = profile.verifyFahrenheitRange(61.0, 88.0, 1.0, "Demo simulation").verifyTemperatureUnitControl("Demo simulation")
+    // The countdown goes through the generic (universal-panel) path, as on a real AC.
+    profile = profile.verifyGenericControls(setOf("countdown", "anion", "gear", "humidity_set"), "Demo simulation")
+    store.setCapabilities(id, caps("0"))
+    // A raised fault, to preview the alarm banner.
+    structs =
+      profile.decodeRows(
+        org.json.JSONArray().put(
+          JSONObject()
+            .put("code", "fault")
+            .put("value", JSONObject().put("indoor_fan_fault", true).put("water_full_protection", false).toString())
+            .put("createTime", System.currentTimeMillis())
+        )
+      ).filterValues { it.valid }
     publish()
     main.postDelayed(
       {
@@ -59,6 +78,14 @@ class DemoAc(context: Context) : Ac() {
             "strong_wind_switch" to false,
             "silent_wind_switch" to false,
             "sleep" to false,
+            "countdown" to 0.0,
+            "anion" to false,
+            "gear" to "0",
+            "humidity_set" to 55.0,
+            "air_quality_class" to "0",
+            "co2" to "0",
+            "load_power_consumption" to 12.34,
+            "running_time" to 120.0,
           )
         )
         message = "AC feedback received"
@@ -88,8 +115,25 @@ class DemoAc(context: Context) : Ac() {
     val s = store.snapshot(id)
     val reported = (s.fields["temp_set"]?.takeIf { it.freshness == StateStore.Freshness.CONFIRMED }?.value as? Number)?.toDouble()
     intent.reconcile(reported, queued.contains("temp_set") || s.commands.any { it.field == "temp_set" && it.isPending })
-    _state.value = AcState(s, profile, message, live, intent.desired(), intent.desired() != null && queued.contains("temp_set"), null)
+    _state.value = AcState(s, profile, message, live, intent.desired(), intent.desired() != null && queued.contains("temp_set"), null, structs)
   }
+
+  /** As DeviceRepository: model capabilities plus read-only descriptors for reported values. */
+  private fun caps(unit: String): Map<String, Capability> {
+    val c = LinkedHashMap(profile.capabilities(unit))
+    for (code in readOnly) profile.readCapability(code)?.let { c[code] = it }
+    return c
+  }
+
+  override fun faultHistory(page: Int): List<net.coolhome.companion.PanelBodies.FaultRecord> =
+    if (page > 1) emptyList()
+    else
+      net.coolhome.companion.PanelBodies.faultHistory(
+        JSONObject(
+          "{\"data\":{\"total\":1,\"list\":[{\"title\":\"Indoor Fan Fault\",\"content\":\"Demo alarm\",\"addTime\":\"" +
+            (System.currentTimeMillis() - 3_600_000) + "\"}]}}"
+        )
+      )
 
   override fun send(code: String, value: Any) {
     queued += code
@@ -114,8 +158,14 @@ class DemoAc(context: Context) : Ac() {
           val extra = HashMap<String, Any>()
           extra[code] = cmd.desiredValue
           if (code == "eco" && cmd.desiredValue == true) {
-            extra["temp_set"] = 27.0
+            extra["temp_set"] = net.coolhome.companion.PanelBodies.inUnit(27.0, confirmed["temp_unit"]?.toString())
             extra["fan_speed"] = "0"
+          }
+          if (code == "temp_unit") {
+            // Like the panel (1308): the target moves to the new unit through the official table.
+            val unit = cmd.desiredValue.toString()
+            store.setCapabilities(id, caps(unit))
+            (confirmed["temp_set"] as? Number)?.let { extra["temp_set"] = net.coolhome.companion.PanelBodies.inUnit(it.toDouble(), unit) }
           }
           report(extra)
         }

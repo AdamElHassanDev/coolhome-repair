@@ -58,9 +58,12 @@ private const val SWEEP = 270f
 const val MIN_T = 16.0
 const val MAX_T = 31.0
 
-private fun fraction(t: Double) = ((t - MIN_T) / (MAX_T - MIN_T)).toFloat().coerceIn(0f, 1f)
+/** The dial's set-point grid: 16–31 step 0.5 °C or 61–88 step 1 °F (official panel module 933). */
+data class DialRange(val min: Double = MIN_T, val max: Double = MAX_T, val step: Double = 0.5) {
+  fun fraction(t: Double) = ((t - min) / (max - min)).toFloat().coerceIn(0f, 1f)
 
-private fun snap(t: Double) = (Math.round(t * 2) / 2.0).coerceIn(MIN_T, MAX_T)
+  fun snap(t: Double) = (Math.round(t / step) * step).coerceIn(min, max)
+}
 
 /**
  * The thermostat. [value] is what to show (requested or confirmed); [interactive] gates dragging.
@@ -76,14 +79,18 @@ fun Dial(
   onPreview: (Double?) -> Unit,
   onCommit: (Double) -> Unit,
   modifier: Modifier = Modifier,
+  range: DialRange = DialRange(),
+  unitSymbol: String = "°",
 ) {
+  val fraction = range::fraction
+  val snap = range::snap
   val colors = Coolhome.colors
   val haptics = LocalHapticFeedback.current
   val density = LocalDensity.current
-  val anim = remember { Animatable(value?.let(::fraction) ?: 0f) }
+  val anim = remember { Animatable(value?.let(fraction) ?: 0f) }
   var dragging by remember { mutableStateOf(false) }
   val latestValue by rememberUpdatedState(value)
-  LaunchedEffect(value, dragging) {
+  LaunchedEffect(value, dragging, range) {
     if (!dragging && value != null) anim.animateTo(fraction(value), spring(Spring.DampingRatioLowBouncy, Spring.StiffnessLow))
   }
   var preview by remember { mutableStateOf<Double?>(null) }
@@ -97,10 +104,10 @@ fun Dial(
       .aspectRatio(1f)
       .semantics {
         contentDescription = "Target temperature" + (value?.let { " ${formatTemp(it)} degrees" } ?: " unavailable")
-        if (value != null) progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), MIN_T.toFloat()..MAX_T.toFloat(), 29)
+        if (value != null) progressBarRangeInfo = ProgressBarRangeInfo(value.toFloat(), range.min.toFloat()..range.max.toFloat(), ((range.max - range.min) / range.step).toInt() - 1)
         if (interactive) setProgress { v -> commit(snap(v.toDouble())); true }
       }
-      .pointerInput(Unit) {
+      .pointerInput(range) {
         awaitEachGesture {
           val down = awaitFirstDown(requireUnconsumed = false)
           val c = Offset(size.width / 2f, size.height / 2f)
@@ -114,7 +121,7 @@ fun Dial(
             var deg = Math.toDegrees(atan2((p.y - c.y).toDouble(), (p.x - c.x).toDouble())).toFloat()
             var rel = (deg - START + 720f) % 360f
             if (rel > SWEEP) rel = if (rel > SWEEP + (360f - SWEEP) / 2f) 0f else SWEEP
-            return snap(MIN_T + (rel / SWEEP) * (MAX_T - MIN_T))
+            return snap(range.min + (rel / SWEEP) * (range.max - range.min))
           }
           var current = at(down.position)
           var last = latestValue
@@ -147,7 +154,7 @@ fun Dial(
   ) {
     val w = maxWidth.value
     val shownValue = preview ?: value
-    val f = preview?.let(::fraction) ?: anim.value
+    val f = preview?.let(fraction) ?: anim.value
     Canvas(Modifier.fillMaxSize()) {
       val stroke = 16.dp.toPx()
       val inset = 26.dp.toPx()
@@ -202,7 +209,7 @@ fun Dial(
           style = Type.numeral.copy(fontSize = (w * 0.26f).coerceIn(64f, 100f).sp, lineHeight = (w * 0.28f).coerceIn(68f, 106f).sp),
           color = if (confirmed || preview != null) colors.ink else colors.inkFaint,
         )
-        Text("°", style = Type.numeral.copy(fontSize = 40.sp, lineHeight = 52.sp), color = if (confirmed || preview != null) colors.ink else colors.inkFaint, modifier = Modifier.padding(top = 10.dp))
+        Text(unitSymbol, style = Type.numeral.copy(fontSize = 40.sp, lineHeight = 52.sp), color = if (confirmed || preview != null) colors.ink else colors.inkFaint, modifier = Modifier.padding(top = 10.dp))
       }
     }
   }

@@ -143,6 +143,55 @@ public final class ModelProfileTest {
           reject(() -> p.validateCommand("temp_set", 24, m));
         });
     test(
+        "Fahrenheit range (module 933: 61-88 step 1) only while the AC reports °F",
+        () -> {
+          ModelProfile p =
+              ModelProfile.fromTsl(schema())
+                  .verifyCelsiusRange(16, 31, 0.5, "model panel module933 fixture")
+                  .verifyFahrenheitRange(61, 88, 1, "model panel module933 fixture");
+          Map<String, Object> m = current();
+          m.put("temp_unit", "1");
+          eq(75.0, p.validateCommand("temp_set", 75, m));
+          eq(87.0, p.validateCommand("temp_set", 87, m));
+          reject(() -> p.validateCommand("temp_set", 75.5, m));
+          reject(() -> p.validateCommand("temp_set", 24, m));
+          reject(() -> p.validateCommand("temp_set", 89, m));
+          eq(24.5, p.validateCommand("temp_set", 24.5, current()));
+          reject(() -> p.validateCommand("temp_set", 75, current()));
+          eq(true, p.capabilities("1").get("temp_set").writable);
+          eq(61.0, p.capabilities("1").get("temp_set").minimum);
+          eq(1.0, p.capabilities("1").get("temp_set").step);
+          eq(16.0, p.capabilities("0").get("temp_set").minimum);
+          eq(false, p.capabilities((String) null).get("temp_set").writable);
+          // Reports in either unit still decode, so a switch never loses the echoed target.
+          eq(75.0, p.decodeValue("temp_set", "75"));
+          eq(24.0, p.decodeValue("temp_set", "24"));
+          ModelProfile raw = ModelProfile.fromTsl(schema());
+          reject(() -> raw.verifyFahrenheitRange(16, 31, 0.5, "x"));
+        });
+    test(
+        "temp_unit becomes a control only through the dedicated two-range verification",
+        () -> {
+          ModelProfile base = ModelProfile.fromTsl(schema());
+          reject(() -> base.verifyTemperatureUnitControl("fixture"));
+          reject(
+              () ->
+                  base.verifyCelsiusRange(16, 31, 0.5, "fixture")
+                      .verifyTemperatureUnitControl("fixture"));
+          ModelProfile p =
+              base.verifyCelsiusRange(16, 31, 0.5, "fixture")
+                  .verifyFahrenheitRange(61, 88, 1, "fixture")
+                  .verifyTemperatureUnitControl("fixture");
+          eq(true, p.capabilities().get("temp_unit").writable);
+          eq("1", p.validateCommand("temp_unit", "1", current()));
+          reject(() -> p.validateCommand("temp_unit", "2", current()));
+          // The switch's companion target: new unit's range, no mode guard (panel allows it in Auto).
+          eq(75.0, p.validateUnitSwitchTarget("1", 75.0));
+          eq(24.0, p.validateUnitSwitchTarget("0", 24.0));
+          reject(() -> p.validateUnitSwitchTarget("1", 24.0));
+          reject(() -> p.validateUnitSwitchTarget("0", 75.0));
+        });
+    test(
         "generic advanced defaults remain candidates",
         () -> {
           ModelProfile p = ModelProfile.fromTsl(schema());
