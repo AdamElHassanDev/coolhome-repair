@@ -65,9 +65,10 @@ public final class AutomationActivity extends Activity {
       finish();
       return;
     }
-    reads = new QuecReadClient(token);
-    writes = new QuecAutomationClient(token);
-    sceneWrites = new QuecSceneClient(token);
+    TokenSource tokens = SessionHolder.tokens(SessionHolder.activeId());
+    reads = new QuecReadClient(tokens);
+    writes = new QuecAutomationClient(tokens);
+    sceneWrites = new QuecSceneClient(tokens);
     repository = new AutomationRepository(reads);
     scenesSelected = "scene".equals(getIntent().getStringExtra("section"));
     Ui.applyWindow(this);
@@ -1812,7 +1813,11 @@ public final class AutomationActivity extends Activity {
   }
 
   private File save(String purpose, JSONObject data) throws IOException {
-    File dir = new File(getFilesDir(), "automation-backups");
+    // Same per-account folder as the main Routines screen.
+    File dir =
+        new File(
+            new File(new File(getFilesDir(), "accounts"), String.valueOf(SessionHolder.activeId())),
+            "automation-backups");
     if (!dir.exists() && !dir.mkdirs())
       throw new IOException("Cannot create private backup folder; no change sent");
     File destination =

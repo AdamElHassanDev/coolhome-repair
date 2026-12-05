@@ -114,7 +114,7 @@ public final class LoginActivity extends Activity {
     content.addView(mark, new LinearLayout.LayoutParams(dp(64), dp(64)));
     TextView welcome = label("Welcome to", 17, GREY);
     add(content, welcome, -2, 26);
-    TextView name = label("Philips Coolhome", 29, INK);
+    TextView name = label("Coolhome", 29, INK);
     name.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
     add(content, name, -2, 5);
     TextView subtitle = label("A comfortable home starts here.", 14, GREY);
@@ -253,16 +253,13 @@ public final class LoginActivity extends Activity {
 
   private void recovery() {
     new AlertDialog.Builder(this)
-        .setTitle("Forget password")
-        .setMessage(
-            "Use the Philips Coolhome app’s password recovery to reset your account password.")
+        .setTitle("Forgot password")
+        .setMessage("Reset your password with a code emailed to you, in the main app's sign-in screen.")
         .setPositiveButton(
-            "Open Coolhome",
+            "Open sign-in",
             (d, w) -> {
-              Intent official =
-                  getPackageManager().getLaunchIntentForPackage("com.philipsch.androidpr");
-              if (official != null) startActivity(official);
-              else showError("Install the official Philips Coolhome app to use account recovery.");
+              startActivity(new Intent(this, AppActivity.class));
+              finish();
             })
         .setNegativeButton("Cancel", null)
         .show();
@@ -327,7 +324,7 @@ public final class LoginActivity extends Activity {
                     () -> {
                       if (attempt != generation || isFinishing() || isDestroyed()) return;
                       try {
-                        SessionHolder.set(session.accessToken);
+                        net.coolhome.companion.data.AppGraph.INSTANCE.onSignedIn(account, session);
                         password.setText("");
                         setBusy(false);
                         openController();

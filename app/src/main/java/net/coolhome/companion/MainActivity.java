@@ -41,7 +41,7 @@ public final class MainActivity extends Activity {
   public void onCreate(Bundle b) {
     super.onCreate(b);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-    if (SessionHolder.hasSession()) client = new QuecReadClient(SessionHolder.getToken());
+    if (SessionHolder.hasSession()) client = new QuecReadClient(SessionHolder.tokens(SessionHolder.activeId()));
     show("Home");
   }
 
@@ -286,20 +286,6 @@ public final class MainActivity extends Activity {
         "State reliability lab",
         "Explore how pending commands, stale reports and invalid readings are handled.");
     button("Open simulated state lab", this::lab);
-    card(
-        "Official Coolhome",
-        "Open the manufacturer's app without changing its installation or data.");
-    button(
-        "Open official app",
-        () -> {
-          Intent intent = getPackageManager().getLaunchIntentForPackage("com.philipsch.androidpr");
-          if (intent != null) startActivity(intent);
-          else
-            dialog(
-                "Official app not installed",
-                "Philips Coolhome is not installed on this phone. You can install it from Google"
-                    + " Play.");
-        });
   }
 
   private void connection() {
@@ -343,7 +329,7 @@ public final class MainActivity extends Activity {
         () -> {
           if (client != null) client.close();
           client = null;
-          SessionHolder.clear();
+          net.coolhome.companion.data.AppGraph.INSTANCE.signOut();
           responses.clear();
           exportText = null;
           show("Home");

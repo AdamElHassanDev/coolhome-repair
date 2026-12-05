@@ -42,7 +42,7 @@ public final class DeviceActivity extends Activity {
     repository =
         new DeviceRepository(
             getApplicationContext(),
-            SessionHolder.getToken(),
+            SessionHolder.tokens(SessionHolder.activeId()),
             getIntent().getStringExtra("pk"),
             getIntent().getStringExtra("dk"),
             this::update);

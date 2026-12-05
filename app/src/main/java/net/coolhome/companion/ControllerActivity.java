@@ -31,7 +31,7 @@ public final class ControllerActivity extends Activity {
       finish();
       return;
     }
-    api = new QuecReadClient(token);
+    api = new QuecReadClient(SessionHolder.tokens(SessionHolder.activeId()));
     render(b == null ? "Home Page" : b.getString("tab", "Home Page"));
   }
 
@@ -209,7 +209,7 @@ public final class ControllerActivity extends Activity {
       Ui.gap(empty, 8);
       TextView desc =
           text(
-              "Add your air conditioner in Philips Coolhome. It will appear here when it is linked"
+              "Add your air conditioner from the main app. It will appear here when it is linked"
                   + " to your account.",
               14,
               false);
@@ -410,13 +410,12 @@ public final class ControllerActivity extends Activity {
                 .setMessage(
                     "A personal controller with the classic Coolhome controls, confirmed device"
                         + " feedback and restored cloud automation access.\n\n"
-                        + "Advanced features appear only when supported by your device. Pairing and"
-                        + " account recovery are available in the official Philips Coolhome app.")
+                        + "Advanced features appear only when supported by your device.")
                 .setPositiveButton("Close", null)
                 .show());
     Ui.gap(content, 12);
     rowAction(
-        "home", "Open Philips Coolhome", "Pair devices or manage your account", this::official);
+        "home", "Open the main app", "Add devices or manage your account", this::official);
     Ui.gap(content, 28);
     action(
         "Sign out",
@@ -428,7 +427,7 @@ public final class ControllerActivity extends Activity {
                 .setPositiveButton(
                     "Sign out",
                     (d, w) -> {
-                      SessionHolder.clear();
+                      net.coolhome.companion.data.AppGraph.INSTANCE.signOut();
                       api.close();
                       startActivity(new Intent(this, LoginActivity.class));
                       finish();
@@ -487,16 +486,10 @@ public final class ControllerActivity extends Activity {
   }
 
   private void official() {
-    Intent i = getPackageManager().getLaunchIntentForPackage("com.philipsch.androidpr");
-    if (i != null) startActivity(i);
-    else
-      new AlertDialog.Builder(this)
-          .setTitle("Philips Coolhome")
-          .setMessage(
-              "Install the official Philips Coolhome app to pair a device or manage your account.")
-          .setPositiveButton("OK", null)
-          .show();
+    startActivity(new Intent(this, AppActivity.class));
+    finish();
   }
+
 
   private void error(String message) {
     state.setText("Couldn’t refresh · try again");
