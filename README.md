@@ -1,6 +1,36 @@
+<p align="center">
+  <img src="docs/images/banner.png" alt="Coolhome Repair: my own app for my Philips AC">
+</p>
+
+<p align="center">
+  <a href="#the-feature-i-actually-wanted-keep-same"><b>Keep same</b></a> ·
+  <a href="#what-the-app-does">Features</a> ·
+  <a href="#how-to-use-it">How to use it</a> ·
+  <a href="#the-story">The story</a> ·
+  <a href="#what-i-tried">What I tried</a> ·
+  <a href="#building-it">Building</a>
+</p>
+
+<p align="center">
+  <img alt="Android" src="https://img.shields.io/badge/Android-Jetpack%20Compose-3DDC84?logo=android&logoColor=white">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin%20%2B%20Java-7F52FF?logo=kotlin&logoColor=white">
+  <img alt="Offline tests" src="https://img.shields.io/badge/offline%20checks-22k%2B-2ea44f">
+  <img alt="Not affiliated" src="https://img.shields.io/badge/not%20affiliated%20with-Philips-lightgrey">
+</p>
+
 # Coolhome Repair
 
-My own Android app for my Philips air conditioner. I built it because the official app took my schedules away, and then my AC kept following them anyway.
+**My own Android app for my Philips air conditioner.** I built it because the official Philips Coolhome app took my schedules away, and then my AC kept following them anyway.
+
+It ended up as a full replacement for the official app: same account, same cloud, same AC. It's more honest about what the AC is actually doing, and it can do one thing the official app can't.
+
+<p align="center">
+  <img src="docs/images/home.png" width="230" alt="Home screen">
+  <img src="docs/images/control.png" width="230" alt="AC control screen">
+  <img src="docs/images/routines.png" width="230" alt="Automations">
+</p>
+
+> Screenshots are from the app's demo mode with a simulated AC, so they don't show my real account. The alarm banner is the demo pretending to have a fault.
 
 ---
 
@@ -11,13 +41,95 @@ My own Android app for my Philips air conditioner. I built it because the offici
 - Then an update removed the part of the app where my schedules lived.
 - The schedules didn't go away. They kept running in the cloud, so my AC kept turning itself on every single day, and there was nothing left in the app to stop it.
 - So I took the app apart, found that everything was still there behind the scenes, and built my own app on top of the same cloud.
-- And it does the one thing I always wanted and the official app can't: **an automation that changes the AC only if it's already on.** "At 18:00, set 24°", but if the AC is off, it stays off. More on that [below](#the-feature-i-actually-wanted-keep-same).
-
-The rest of this is the long version.
+- Along the way I got the one thing I always wanted: **an automation that changes the AC only if it's already on.** "At 18:00, set 24°", but if the AC is off, it stays off. ([More on that below.](#the-feature-i-actually-wanted-keep-same))
 
 ---
 
-## The AC and the app
+## The feature I actually wanted: "Keep same"
+
+This is a big part of why the app exists.
+
+<p align="center">
+  <img src="docs/images/keep-same.png" width="260" alt="Power: Turn on / Turn off / Keep same">
+  <img src="docs/images/new-automation.png" width="260" alt="New automation menu">
+</p>
+
+In the official app, every automation step that touches the AC has to say **Turn on** or **Turn off**. There's no third option. So "at 18:00, set it to 24°" really means "at 18:00, **turn the AC on** and set it to 24°". If I'm out, or I'd switched it off on purpose, it comes on anyway. My evening schedule was exactly that, every day.
+
+What I wanted is simple: if the AC is on at 18:00, change it to 24°. If it's off, leave it off.
+
+The obvious way would be a condition: "at 18:00 **and** the AC is on". Coolhome won't allow that. For my model, the cloud's list of things an automation is allowed to check contains exactly one thing, the room temperature (`GET .../automation/ability/published` returns only `room_temp`). Power isn't on the list, so a "power is on" condition gets rejected. I tried it, and the save was refused.
+
+The fix turned out to be simpler than that. An automation step is just a list of settings the cloud writes to the AC when it fires, and the official app always puts power in that list. So I leave power out. I tested it on the real AC: while it was off, I sent it only a temperature, no power. It **stayed off** and quietly stored the new temperature. That's exactly what I wanted:
+
+- **On at 18:00?** It changes to 24°.
+- **Off at 18:00?** It stays off. The next time I turn it on, it starts at 24°.
+
+In the app, wherever you set an AC (new automations, editing existing ones, scenes, groups), **Power** has three choices: **Turn on / Turn off / Keep same**. Keep same just doesn't send power. There's also a shortcut under **+ › "Change an AC without turning it on"**, and routine cards show it as **Keep power**.
+
+It still runs entirely in the Coolhome cloud like any other automation, so my phone doesn't need to be on. The cloud happily saves automations like this. The first real 18:00 run is the last thing I still want to see with my own eyes.
+
+---
+
+## What the app does
+
+### Controlling the AC
+
+<p align="center">
+  <img src="docs/images/control.png" width="200" alt="Dial and modes">
+  <img src="docs/images/comfort.png" width="200" alt="Comfort and care">
+  <img src="docs/images/airflow.png" width="200" alt="Airflow, countdown, energy">
+  <img src="docs/images/more.png" width="200" alt="More settings, timers, alarms, sleep curves">
+</p>
+
+- **A real thermostat dial.** Drag it or use − and +. The colour follows the mode, and it goes grey when the AC is off.
+- **Everything the official control screen has**, with the same rules. Changing mode switches off the things the official app switches off (Eco, Sleep, the sleep curve, Turbo and Quiet where they don't apply). The temperature locks in Auto, Fan and Eco, and controls grey out while the AC is off or offline.
+- **°C and °F**, using the official app's own conversion table rather than a formula, so 26 °C shows as 78 °F, exactly like the official app.
+- **Comfort:** Eco, Sleep, Turbo, Quiet, display light. **Care:** Health, Dry, self-clean, 57 °C sterilise, with the official warnings.
+- **Airflow:** up-down swing, "comfort air" that blows away from you, left-right swing.
+- **Timers** (switch on or off at set times) and **sleep curves** (hour-by-hour temperatures through the night, with a draggable chart), both running in the cloud.
+- **A status line** under the dial: self-cleaning, sleep curve running, or "Timer: on at 07:00".
+- **Alarms** when the AC reports a fault, plus the alarm history.
+- **For other models:** anything extra a model declares (gear/power level, countdown, humidity and so on) gets a control automatically, checked against that model's own limits. My AC doesn't have those, so the demo fakes a few to show it.
+
+### Automations and scenes
+
+- **Create them from scratch.** The official app had stopped letting me do that.
+- **When:** a time (once, every day, chosen weekdays), or the room temperature going above or below something.
+- **Do:** set an AC (with Power: Turn on / Turn off / **Keep same**), set a group of ACs, run a scene, or wait between steps.
+- **Active hours:** only during the day, at night, in a time window, on certain days or dates.
+- **Test run** before saving, **run history** per routine, favourite scenes on the home screen, scene icons.
+- Every change follows the same safety routine: a full backup first, a check that nothing changed in the meantime, one send, then a read-back to confirm it stuck.
+
+### Everything else the official app had
+
+- **Account:** sign up, reset or change your password, edit your name, delete the account, several saved accounts.
+- **Add an AC** over Bluetooth, or by scanning the QR code on the unit.
+- **Sharing:** share an AC or a group with a QR code, see who has access, revoke it, accept shares by scanning.
+- **Homes, rooms and members:** invite people, set roles, move ACs between rooms, favourites.
+- **Messages and alerts:** the message centre, plus optional phone notifications for new messages. The app checks about every 15 minutes, since the official push notifications only reach the official app.
+- **Help, feedback, privacy policy and terms.**
+
+No screen sends you to the official app. You don't need it installed at all.
+
+---
+
+## How to use it
+
+1. **Install** `coolhome-repair.apk` on your Android phone. You'll need to allow installing from unknown sources.
+2. **Sign in** with your normal Philips Coolhome email and password, or create an account right in the app. Your password is never saved. The app keeps an encrypted session and renews it on its own.
+3. **Your ACs show up on Home.** If you don't have one yet, tap **+** to add it over Bluetooth (put the AC in pairing mode first) or scan its QR code.
+4. **Tap an AC** to control it. Everything you change shows "Sending…", then "Confirmed by the AC" once the AC itself reports it back.
+5. **Routines tab → +** to make an automation or scene. For "change it only if it's on", pick **Change an AC without turning it on**, or set **Power → Keep same** on any step.
+6. **Account tab** for your homes, rooms, members, sharing, messages, phone alerts, help and settings.
+
+It works alongside the official app if you still have it installed, because they both talk to the same cloud.
+
+---
+
+## The story
+
+### The AC and the app
 
 The AC itself is fine. It's a Philips wall split, it cools the room, no complaints there.
 
@@ -30,7 +142,7 @@ That timer part was the whole reason I cared about the app. I set up two:
 
 Set it once, forget about it, the room is cool when you need it. That's the dream with these things.
 
-## What bothered me, day to day
+### What bothered me, day to day
 
 Even before the big problem, using the app always felt a bit off.
 
@@ -42,7 +154,7 @@ It also just felt slow and heavy for what it is. Open app, wait, look at a scree
 
 None of that is dramatic on its own. It's just constant small friction, from the thing that's supposed to control the temperature of the room I sleep in.
 
-## The update that broke it
+### The update that broke it
 
 Then version 1.2.5 came out, and the **Scene** and **Statistics** tabs were just gone. Scene was where the automations lived. The changelog basically just said those sections were removed.
 
@@ -58,7 +170,7 @@ That's the moment it went from "this app is a bit annoying" to "okay, I'm fixing
 
 Later versions improved some things, but I still didn't have my schedules back, and I still didn't trust what the app was showing me.
 
-## Digging in
+### Digging in
 
 First I wanted to understand what had actually happened.
 
@@ -74,13 +186,17 @@ And the cloud side was still there too:
 
 So the feature I lost was a few screens away the whole time, the backend was still serving it, and my AC was still obeying it.
 
-## Plan A: just put the tabs back
+
+
+## What I tried
+
+### Plan A: just put the tabs back
 
 My first idea was the lazy one. Take the official APK, switch the tabs back on, rebuild it, install it.
 
 It installed. Then on launch: **"Something went wrong."** That's Google Play's license check. The app notices it isn't the copy from the Play Store and refuses to run. I wasn't interested in fighting licensing checks, so I left the official app alone and moved on.
 
-## Plan B: build my own app
+### Plan B: build my own app
 
 If I can't fix their app, I can write one that talks to the same cloud. My AC doesn't care which app sends the request, as long as it's my account.
 
@@ -100,6 +216,7 @@ I was really careful with the real stuff, because these were the actual schedule
 - I also turned off the phone's wifi in the middle of things. The app stopped letting me send commands, didn't claim the AC was offline when it was just my phone, and picked everything back up when wifi came back.
 
 And finally: **I could see my two schedules again.** Summer Morning, Summer Evening, right there, with their times and settings. After all those days of the AC switching itself on with no way to stop it, that felt very good.
+
 
 ## The state stuff (the part I actually care about)
 
@@ -130,50 +247,20 @@ Some other rules:
 
 If anything fails before step 4, the app says plainly that **nothing was changed**. If something goes wrong after sending, it says the change might have gone through and asks you to refresh before trying again, because I'd much rather have an honest "not sure" than a confident lie.
 
-## The feature I actually wanted: "Keep same"
-
-This is a big part of why the app exists.
-
-In the official app, every automation step that touches the AC has to say **Turn on** or **Turn off**. There's no third option. So "at 18:00, set it to 24°" really means "at 18:00, **turn the AC on** and set it to 24°". If I'm out, or I'd switched it off on purpose, it comes on anyway. My Summer Evening schedule was exactly that.
-
-What I wanted is simple: if the AC is on at 18:00, change it to 24°. If it's off, leave it off.
-
-The obvious way would be a condition: "at 18:00 **and** the AC is on". But Coolhome won't allow that. For my model, the cloud's list of what an automation may check contains exactly one thing, the room temperature (`GET .../automation/ability/published` returns only `room_temp`). Power isn't on it, so a "power is on" condition is rejected. I tried it and the save was refused.
-
-The fix turned out to be simpler. An automation step is just a list of settings the cloud writes to the AC when it fires, and the official app always puts power in that list. So I left power out. I tested it on the real AC: while it was off, I sent it only a temperature, no power. It **stayed off** and stored the new temperature. That's exactly the behaviour I wanted:
-
-- **On at 18:00?** It changes to 24°.
-- **Off at 18:00?** It stays off, and the next time I turn it on it starts at 24°.
-
-In the app, wherever you set an AC (new automations, editing existing ones, scenes, groups), Power has three choices: **Turn on / Turn off / Keep same**. Keep same sends no power at all. There's also a shortcut under **+ › "Change an AC without turning it on"**.
-
-It still runs entirely in the Coolhome cloud, like any other automation, so the phone doesn't need to be on. The cloud accepts saving an automation like this. Its first real 18:00 run is the last thing to see with my own eyes.
-
-## 0.5: making it actually nice
-
-Version 0.4 worked. It also looked like a debug tool: functional, cramped, and not something you'd enjoy opening every day. So for 0.5 I rebuilt the whole interface in Jetpack Compose and tried to make it something I'd actually like using.
-
-- **A real thermostat dial.** Drag it or use the − and + buttons. The colour follows the mode: blue for cool, orange for heat, teal for dry, and so on. It goes grey when the AC is off.
-- **A home screen that answers the obvious question:** what's the room at, and what is the AC doing right now.
-- **Routines as simple cards.** The time, the days, what it does ("Turn on · Cool · 19° · High fan"), and an on/off switch right there. The switch still goes through the full backup-check-send-verify routine; it just doesn't make you click through a confirmation for something that small.
-- **Editors** for name, time, days (with every day / weekdays / weekends / once shortcuts) and the AC settings.
-- **Save a schedule as a scene** you can run with a tap.
-- **Rename your AC.** The new name shows up in the Philips app too.
-- **Dark mode.**
-- **It opens instantly.** It shows the last known values and the last saved copy of the routines straight away, clearly marked with when they're from, then refreshes in the background.
-
-While building it I found a nasty bug too. Every failed refresh saved a partial copy of the routines, and the app keeps only the newest dozen copies. So a dozen failed refreshes in a row, on bad wifi for instance, could push the last good copy out entirely. Fixed now, with a test.
 
 ## What it can't do (yet)
 
 Being honest about the gaps:
 
-- **Gear control.** My model's schema doesn't include it. Models that do have it get a control under More settings.
-- **Energy and statistics.** The numbers my AC reports don't look like real measurements, so I don't draw charts from them.
-- **Fahrenheit** now works the way the official panel does it (its own conversion table), but my unit runs in Celsius, so I haven't tested °F on real hardware.
-- **Schedules still run in the Coolhome cloud**, not on the phone. If their cloud goes down, so do the schedules. There's no local automation engine.
-- **Not every control has been tried on the real AC.** Power, temperature and the schedules have. Eco, Sleep, Turbo, Quiet, the display light and the airflow options have so far only been tried on the simulated AC.
-- The old 0.4 screens are still in the code; one of them is used for backups & diagnostics.
+- **"Keep same" hasn't had its first real 18:00 run yet.** The cloud accepts it, and the AC behaves correctly when tested directly.
+- **Energy charts.** The official app never actually uses the cloud's chart service, so I couldn't confirm what its options mean. Live power and running time show if your AC reports them.
+- **Gear control** only appears for models that have it. Mine doesn't.
+- **Fahrenheit** works the way the official panel does it, but my unit runs in Celsius, so °F hasn't been tested on real hardware.
+- **Bluetooth setup, QR binding, sharing, members and groups** are rebuilt from the official app's code and tested offline, but I haven't added a new AC or shared one for real yet.
+- **Schedules run in the Coolhome cloud**, not on the phone. If their cloud goes down, so do the schedules.
+- **Android only for now.** An iOS version (Compose Multiplatform or Flutter) is on the list.
+
+---
 
 ## Building it
 
@@ -190,15 +277,16 @@ printf 'sdk.dir=%s\n' "$HOME/Android/Sdk" > local.properties
 ./tools/build-companion.sh            # builds, runs the offline tests, outputs deliverables/coolhome-repair.apk
 ```
 
-Offline tests on their own: `tools/test-core.sh`, `tools/test-model.sh`, `tools/test-automation.sh`.
+Offline tests on their own: `tools/test-core.sh`, `tools/test-model.sh`, `tools/test-automation.sh`. Together they're a bit over 20,000 checks, most of them for the QR code reader.
 
-Debug builds have a demo mode with a simulated AC, so the interface can be worked on without the real one. Create an empty file called `demo-mode` in the app's files folder to turn it on. Release builds don't include it.
+Debug builds have a **demo mode** with a simulated AC and sample routines, so the interface can be worked on without the real one (that's where the screenshots come from). Create an empty file called `demo-mode` in the app's files folder to turn it on. Release builds don't include it.
 
 ## Where things are
 
 - `core/`: the state engine (what counts as confirmed, what's stale, merging quick taps). Plain Java, no Android.
 - `app/src/main/java/net/coolhome/companion/`: cloud clients, MQTT, sessions, the routine safety steps.
-- `app/src/main/java/net/coolhome/companion/ui/`: the 0.5 interface.
+- `app/src/main/java/net/coolhome/companion/ui/`: the interface (Jetpack Compose).
+- `app/src/main/java/net/coolhome/companion/pairing/`: adding an AC over Bluetooth.
 - `docs/`: protocol notes, state engine, automation safety, the original APK comparison and [the 0.4 technical notes](docs/0.4-technical-notes.md).
 
 ## Notes
