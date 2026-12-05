@@ -95,7 +95,21 @@ class AppActivity : ComponentActivity() {
       LaunchedEffect(hide) {
         if (hide) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
       }
-      CoolhomeTheme {
+      val theme by AppGraph.prefs.theme.collectAsStateWithLifecycle()
+      val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
+      val dark =
+        when (theme) {
+          net.coolhome.companion.data.AppPrefs.THEME_LIGHT -> false
+          net.coolhome.companion.data.AppPrefs.THEME_DARK -> true
+          else -> systemDark
+        }
+      // Status and navigation bar icons follow the app's choice, not just the phone's.
+      LaunchedEffect(dark) {
+        val t = android.graphics.Color.TRANSPARENT
+        val style = if (dark) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+      }
+      CoolhomeTheme(dark = dark) {
         val signedIn by AppGraph.signedIn.collectAsStateWithLifecycle()
         val login by AppGraph.login.collectAsStateWithLifecycle()
         val showApp = signedIn && !login.adding

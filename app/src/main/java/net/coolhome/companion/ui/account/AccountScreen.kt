@@ -162,6 +162,23 @@ fun AccountScreen(onHousehold: (String) -> Unit = {}) {
       SectionLabel("Help & feedback")
       net.coolhome.companion.ui.household.HelpEntries(onHelp = { onHousehold("help") }, onFeedback = { onHousehold("feedback") })
       Spacer(Modifier.height(24.dp))
+      SectionLabel("Appearance")
+      val theme by AppGraph.prefs.theme.collectAsStateWithLifecycle()
+      net.coolhome.companion.ui.routines.Pills(
+        listOf<Pair<String?, String>>(
+          net.coolhome.companion.data.AppPrefs.THEME_SYSTEM to "System",
+          net.coolhome.companion.data.AppPrefs.THEME_LIGHT to "Light",
+          net.coolhome.companion.data.AppPrefs.THEME_DARK to "Dark",
+        ),
+        theme,
+      ) { it?.let(AppGraph.prefs::setTheme) }
+      Text(
+        if (theme == net.coolhome.companion.data.AppPrefs.THEME_SYSTEM) "Follows your phone's light or dark setting." else "Always ${theme}, whatever your phone is set to.",
+        style = net.coolhome.companion.ui.theme.Type.caption,
+        color = net.coolhome.companion.ui.theme.Coolhome.colors.inkSoft,
+        modifier = Modifier.padding(start = 8.dp, top = 8.dp),
+      )
+      Spacer(Modifier.height(24.dp))
       SectionLabel("Privacy")
       Group {
         ListRow(

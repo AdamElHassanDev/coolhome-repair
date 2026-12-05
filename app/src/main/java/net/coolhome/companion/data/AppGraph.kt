@@ -823,4 +823,21 @@ class AppPrefs(context: Context) {
     prefs.edit().putBoolean("hideContent", value).apply()
     _hideContent.value = value
   }
+
+  private val _theme = MutableStateFlow(prefs.getString("theme", THEME_SYSTEM).takeIf { it in THEMES } ?: THEME_SYSTEM)
+  /** Appearance: follow the phone (default), or always light / always dark. */
+  val theme: StateFlow<String> = _theme.asStateFlow()
+
+  fun setTheme(value: String) {
+    if (value !in THEMES) return
+    prefs.edit().putString("theme", value).apply()
+    _theme.value = value
+  }
+
+  companion object {
+    const val THEME_SYSTEM = "system"
+    const val THEME_LIGHT = "light"
+    const val THEME_DARK = "dark"
+    val THEMES = setOf(THEME_SYSTEM, THEME_LIGHT, THEME_DARK)
+  }
 }
