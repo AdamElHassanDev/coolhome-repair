@@ -314,39 +314,33 @@ public final class RoutineCreateOfflineTest {
     check(canon(new JSONObject(conn[0].body())).equals(canon(expected)), "automation/save body\n" + conn[0].body());
     check(conn[0].getRequestProperty("Content-Type").startsWith("application/json"), "json body");
 
-    // "Only if it's already on": at 18:00, AND power is on → set 24 °C (all-of, one time).
-    JSONObject guarded = RoutineOperations.newAutomation("Evening 24", RoutineOperations.MATCH_ALL, PLUS3);
-    guarded.getJSONArray("conditions").put(RoutineOperations.timerCondition("18:00", new HashSet<>(Arrays.asList(1, 2, 3, 4, 5, 6, 7)), PLUS3));
-    JSONObject powerOn = RoutineOperations.deviceCondition("pe12je", "dk1", "Living room", SceneDraft.property(schema, "switch"), "==", "true");
-    guarded.getJSONArray("conditions").put(powerOn);
-    guarded.getJSONArray("actions").put(RoutineOperations.deviceAction("pe12je", "dk1", "Living room", schema, settings("switch", "true", "temp_set", "24", "temp_unit", "0")));
-    RoutineOperations.resort(guarded);
-    RoutineOperations.validateDraft(guarded, schemas, null, true);
-    check(guarded.getInt("conditionType") == RoutineOperations.MATCH_ALL, "guarded rule is all-of");
-    JSONObject pp = powerOn.getJSONArray("property").getJSONObject(0);
-    check(powerOn.getInt("type") == 0 && pp.getString("code").equals("switch") && pp.getString("compare").equals("==") && pp.getString("value").equals("true"), "power-is-on condition " + powerOn);
-
-    // Editing an existing rule: add the guard, keep the time, re-apply is idempotent, remove restores any-of.
+    // "Only if it's already on": power is left alone (no switch), no extra condition, no resets.
+    JSONObject keepRule = RoutineOperations.newAutomation("Evening 24", RoutineOperations.MATCH_ANY, PLUS3);
+    keepRule.getJSONArray("conditions").put(RoutineOperations.timerCondition("18:00", new HashSet<>(Arrays.asList(1, 2, 3, 4, 5, 6, 7)), PLUS3));
+    JSONObject keepAction = RoutineOperations.deviceAction(2, "pe12je", "dk1", "Living room", schema, settings("switch", AutomationActionPolicy.KEEP_POWER, "temp_set", "24", "temp_unit", "0"), false);
+    keepRule.getJSONArray("actions").put(keepAction);
+    RoutineOperations.resort(keepRule);
+    RoutineOperations.validateDraft(keepRule, schemas, null, true);
+    StringBuilder codes = new StringBuilder();
+    for (int k = 0; k < keepAction.getJSONArray("property").length(); k++) codes.append(keepAction.getJSONArray("property").getJSONObject(k).getString("code")).append(',');
+    check(codes.toString().equals("temp_set,temp_unit,"), "keep-power sends only the settings: " + codes);
+    check(keepRule.getJSONArray("conditions").length() == 1 && RoutineOperations.keepsPower(keepRule, "pe12je", "dk1"), "no power condition added");
+    rejects(wrap(() -> RoutineOperations.deviceAction(2, "pe12je", "dk1", "AC", schema, settings("switch", AutomationActionPolicy.KEEP_POWER), false)), "at least one");
+    // Editing: remove "turn on", put it back first, leave "turn off" steps alone.
     JSONObject existing = RoutineOperations.newAutomation("Evening", RoutineOperations.MATCH_ANY, PLUS3);
     existing.getJSONArray("conditions").put(RoutineOperations.timerCondition("18:00", new HashSet<>(Arrays.asList(1, 2, 3)), PLUS3));
     existing.getJSONArray("actions").put(RoutineOperations.deviceAction("pe12je", "dk1", "Living room", schema, settings("switch", "true", "temp_set", "24", "temp_unit", "0")));
-    Map<String, String> names = new HashMap<>();
-    names.put("pe12je:dk1", "Living room");
-    Map<String, JSONObject> guardRows = new HashMap<>();
-    guardRows.put("pe12je:dk1", SceneDraft.property(schema, "switch"));
-    RoutineOperations.applyPowerGuards(existing, names, guardRows);
-    RoutineOperations.applyPowerGuards(existing, names, guardRows);
-    check(existing.getInt("conditionType") == RoutineOperations.MATCH_ALL && existing.getJSONArray("conditions").length() == 2, "guard added once " + existing);
-    check(RoutineOperations.hasPowerGuard(existing, "pe12je", "dk1") && existing.getJSONArray("conditions").getJSONObject(0).has("timer"), "time kept first");
+    check(RoutineOperations.canKeepPower(existing, "pe12je", "dk1") && !RoutineOperations.keepsPower(existing, "pe12je", "dk1"), "turn-on step can keep power");
+    RoutineOperations.setKeepPower(existing, "pe12je", "dk1", true, schema);
+    RoutineOperations.setKeepPower(existing, "pe12je", "dk1", true, schema);
+    check(RoutineOperations.keepsPower(existing, "pe12je", "dk1") && existing.getJSONArray("conditions").length() == 1, "switch removed, conditions untouched");
     RoutineOperations.validateDraft(existing, schemas, null, false);
-    RoutineOperations.applyPowerGuards(existing, names, new HashMap<>());
-    check(existing.getInt("conditionType") == RoutineOperations.MATCH_ANY && existing.getJSONArray("conditions").length() == 1 && !RoutineOperations.hasPowerGuard(existing, "pe12je", "dk1"), "guard removed");
-    JSONObject twoTimes = new JSONObject(existing.toString());
-    twoTimes.getJSONArray("conditions").put(RoutineOperations.timerCondition("20:00", new HashSet<>(), PLUS3));
-    rejects(wrap(() -> RoutineOperations.applyPowerGuards(twoTimes, names, guardRows)), "one time");
-    JSONObject anyOf = new JSONObject(existing.toString());
-    anyOf.getJSONArray("conditions").put(RoutineOperations.deviceCondition("pe12je", "dk1", "Living room", roomTemp0(schema), ">", "28"));
-    rejects(wrap(() -> RoutineOperations.applyPowerGuards(anyOf, names, guardRows)), "any of");
+    RoutineOperations.setKeepPower(existing, "pe12je", "dk1", false, schema);
+    JSONObject first = existing.getJSONArray("actions").getJSONObject(0).getJSONArray("property").getJSONObject(0);
+    check(first.getString("code").equals("switch") && first.getString("value").equals("true") && !RoutineOperations.keepsPower(existing, "pe12je", "dk1"), "turn on restored first");
+    JSONObject offRule = RoutineOperations.newAutomation("Off", RoutineOperations.MATCH_ANY, PLUS3);
+    offRule.getJSONArray("actions").put(RoutineOperations.deviceAction("pe12je", "dk1", "Living room", schema, settings("switch", "false")));
+    rejects(wrap(() -> RoutineOperations.setKeepPower(offRule, "pe12je", "dk1", true, schema)), "at least one");
 
     // Run-a-scene action and a device-state condition, any-of.
     JSONObject roomTemp = SceneDraft.property(schema, "room_temp");
@@ -569,7 +563,4 @@ public final class RoutineCreateOfflineTest {
     }
   }
 
-  private static JSONObject roomTemp0(JSONObject schema) throws Exception {
-    return SceneDraft.property(schema, "room_temp");
-  }
 }

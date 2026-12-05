@@ -106,10 +106,10 @@ class AcSettings(val device: Device, val schema: JSONObject, val resets: Boolean
 
   /** Temperature applies with the AC on in cool, heat or dry, or with the mode left as is. */
   val tempAllowed: Boolean
-    get() = power == "true" && hasTemp && (mode == null || mode in setOf("1", "2", "3"))
+    get() = power != "false" && hasTemp && (mode == null || mode in setOf("1", "2", "3"))
 
   fun extraAllowed(code: String): Boolean =
-    power == "true" &&
+    power != "false" &&
       when (code) {
         "fan_speed", "strong_wind_switch", "silent_wind_switch" -> mode != "3"
         else -> true
@@ -122,7 +122,7 @@ class AcSettings(val device: Device, val schema: JSONObject, val resets: Boolean
   fun settings(): Map<String, String> {
     val out = LinkedHashMap<String, String>()
     out["switch"] = power
-    if (power != "true") return out
+    if (power == "false") return out
     mode?.let { out["mode"] = it }
     if (setTemp && tempAllowed) {
       out["temp_set"] = temp
@@ -165,8 +165,10 @@ class AcSettings(val device: Device, val schema: JSONObject, val resets: Boolean
 @Composable
 fun AcSettingsEditor(s: AcSettings) {
   FieldLabel("Power")
-  Pills(listOf<Pair<String?, String>>("true" to "Turn on", "false" to "Turn off"), s.power) { s.power = it ?: "true" }
-  if (s.power != "true") {
+  Pills(listOf<Pair<String?, String>>("true" to "Turn on", "false" to "Turn off", AutomationActionPolicy.KEEP_POWER to "Keep same"), s.power) { s.power = it ?: "true" }
+  if (s.power == AutomationActionPolicy.KEEP_POWER)
+    Text("Power isn't sent. If it's on, these settings apply; if it's off, it stays off and keeps them for next time.", style = Type.caption, color = Coolhome.colors.inkFaint, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
+  if (s.power == "false") {
     Spacer(Modifier.height(8.dp))
     Text("Only the power is sent; other settings stay as they are.", style = Type.caption, color = Coolhome.colors.inkFaint, modifier = Modifier.padding(start = 6.dp))
     return
@@ -457,9 +459,7 @@ private sealed interface Trigger {
 }
 
 private sealed interface Step {
-  class SetAc(val settings: AcSettings, val powerRow: JSONObject? = null) : Step {
-    /** Run this step only when the AC is already on (adds "power is on" and makes every condition required). */
-    var onlyIfOn by mutableStateOf(false)
+  class SetAc(val settings: AcSettings) : Step {
   }
 
   class SetGroup(val group: DeviceGroup, val settings: AcSettings) : Step
@@ -510,21 +510,8 @@ fun NewAutomationScreen(onDone: () -> Unit) {
   fun build(): Pair<JSONObject, Map<String, JSONObject>> {
     if (triggers.isEmpty()) throw IllegalArgumentException("Add a time or a condition")
     if (steps.isEmpty()) throw IllegalArgumentException("Add something for the automation to do")
-    val guarded = steps.filterIsInstance<Step.SetAc>().filter { it.onlyIfOn }
-    if (guarded.isNotEmpty()) {
-      if (triggers.count { it is Trigger.Time } > 1)
-        throw IllegalArgumentException("\"Only if it's already on\" works with one time. Make a separate automation for each time.")
-      if (triggers.size > 1 && match == RoutineOperations.MATCH_ANY)
-        throw IllegalArgumentException("\"Only if it's already on\" needs \"All of these are true\" under Run when.")
-    }
-    // Power checks make the rule "at this time, if the AC is on": every condition must hold.
-    val effectiveMatch = if (guarded.isNotEmpty()) RoutineOperations.MATCH_ALL else if (triggers.size > 1) match else RoutineOperations.MATCH_ANY
-    val draft = RoutineOperations.newAutomation(name, effectiveMatch, zone)
+    val draft = RoutineOperations.newAutomation(name, if (triggers.size > 1) match else RoutineOperations.MATCH_ANY, zone)
     val conditions = draft.getJSONArray("conditions")
-    for (g in guarded.distinctBy { it.settings.device.id }) {
-      val row = g.powerRow ?: throw IllegalArgumentException("${g.settings.device.name} can't be checked for power, so \"Only if it's already on\" isn't available for it.")
-      conditions.put(RoutineOperations.deviceCondition(g.settings.device.pk, g.settings.device.dk, g.settings.device.name, row, "==", "true"))
-    }
     val schemas = HashMap<String, JSONObject>()
     for (t in triggers)
       when (t) {
@@ -611,19 +598,6 @@ fun NewAutomationScreen(onDone: () -> Unit) {
       when (s) {
         is Step.SetAc -> {
           SectionLabel(s.settings.device.name) { RemoveButton("Remove ${s.settings.device.name}") { steps.removeAt(i) } }
-          if (s.powerRow != null) {
-            Group {
-              ListRow(
-                "Only if it's already on",
-                subtitle = if (s.onlyIfOn) "If ${s.settings.device.name} is off at that moment, nothing happens" else "Off: the AC is set (and switched on) every time",
-                icon = Icons.Rounded.Thermostat,
-                chevron = false,
-                trailing = { net.coolhome.companion.ui.components.CoolSwitch(s.onlyIfOn, { on -> s.onlyIfOn = on; if (on) s.settings.power = "true" }) },
-              )
-            }
-            Spacer(Modifier.height(10.dp))
-          }
-          if (s.onlyIfOn) Text("It's already on, so only the changes below are made.", style = Type.caption, color = Coolhome.colors.inkFaint, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp))
           AcSettingsEditor(s.settings)
         }
         is Step.RunScene -> Group { ListRow("Run scene: ${s.name}", icon = Icons.Rounded.TouchApp, chevron = false, trailing = { RemoveButton("Remove ${s.name}") { steps.removeAt(i) } }) }
@@ -672,11 +646,8 @@ fun NewAutomationScreen(onDone: () -> Unit) {
         scope.launch {
           try {
             val schema = store.schemas(listOf(d.pk))[d.pk] ?: throw IllegalStateException()
-            // The power check uses the cloud's published condition for "switch", or the model's own switch property.
-            val powerRow = runCatching { store.conditionAbility(d.pk) }.getOrDefault(emptyList()).firstOrNull { it.optString("code") == "switch" }
-              ?: RoutineOperations.findProperty(schema, "switch")?.takeIf { it.optString("dataType") == "BOOL" && it.has("id") }
-            steps += Step.SetAc(AcSettings(d, schema, resets = true).also { it.adoptDeviceUnit() }, powerRow).also { st ->
-              if (guardedStart && powerRow != null && steps.none { it is Step.SetAc }) st.onlyIfOn = true
+            steps += Step.SetAc(AcSettings(d, schema, resets = true).also { it.adoptDeviceUnit() }).also { st ->
+              if (guardedStart && steps.none { it is Step.SetAc }) st.settings.power = AutomationActionPolicy.KEEP_POWER
             }
           } catch (e: Exception) {
             problem = "Couldn't load this model's settings. Check your connection and try again."

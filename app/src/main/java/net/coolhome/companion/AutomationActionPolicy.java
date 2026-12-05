@@ -90,6 +90,9 @@ public final class AutomationActionPolicy {
    * fan, turbo and quiet; fan mode drops temperature and needs a fixed fan speed. Only stable codes are
    * accepted. Values are not range-checked here (see SceneDraft.typedValue / validValue).
    */
+  /** Power value meaning "leave it as it is": only change the AC if it's already on. */
+  public static final String KEEP_POWER = "keep";
+
   public static Map<String, String> acSettings(Map<String, String> chosen) {
     Map<String, String> in = new LinkedHashMap<>();
     for (Map.Entry<String, String> e : chosen.entrySet())
@@ -98,6 +101,13 @@ public final class AutomationActionPolicy {
       if (!stable(code)) throw new IllegalArgumentException("Unverified setting is blocked: " + code);
     String power = in.get("switch");
     if (power == null) throw new IllegalArgumentException("Choose whether the AC turns on or off");
+    // "keep": leave power as it is. Verified live (pe12je, 2026-12-05): a temp_set sent without
+    // switch to an AC that is off is stored and the AC stays off. Same rules as "on", minus switch.
+    boolean keep = power.equals(KEEP_POWER);
+    if (keep) {
+      in.put("switch", "true");
+      power = "true";
+    }
     Map<String, String> out = new LinkedHashMap<>();
     if (power.equals("false")) {
       out.put("switch", "false");
@@ -124,6 +134,10 @@ public final class AutomationActionPolicy {
     for (String code : ORDER) if (in.containsKey(code)) out.put(code, in.get(code));
     for (Map.Entry<String, String> e : in.entrySet())
       if (!out.containsKey(e.getKey())) out.put(e.getKey(), e.getValue());
+    if (keep) {
+      out.remove("switch");
+      if (out.isEmpty()) throw new IllegalArgumentException("Choose at least one setting to change");
+    }
     return out;
   }
 

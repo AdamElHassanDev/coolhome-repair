@@ -242,8 +242,8 @@ fun RoutinesScreen(initialTab: String, onEditAutomation: (String, Boolean) -> Un
         Spacer(Modifier.height(10.dp))
         Group {
           ListRow(
-            "Change an AC only if it's on",
-            subtitle = "E.g. at 18:00 set 24°, but leave it off if it's off",
+            "Change an AC without turning it on",
+            subtitle = "Power: Keep same. E.g. at 18:00 set 24°; if it's off it stays off",
             icon = Icons.Rounded.Add,
             enabled = state.complete,
             onClick = {

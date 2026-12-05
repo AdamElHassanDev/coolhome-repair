@@ -53,6 +53,8 @@ private class AutomationForm(
   val otherTriggers: Int,
   val sections: List<Pair<String, List<PropField>>>,
   val hours: ActiveHours,
+  /** Each AC step's power choice: "true", "false" or "keep" (no switch sent). */
+  val power: List<Pair<JSONObject, PropField.Choice>> = emptyList(),
 ) {
   var name by mutableStateOf(draft.optString("name"))
 
@@ -72,7 +74,7 @@ private class AutomationForm(
     }
     for ((_, fields) in sections) for (f in fields) {
       when (f) {
-        is PropField.Choice -> f.property.put("value", f.value.value).put("subName", f.options.first { it.first == f.value.value }.second)
+        is PropField.Choice -> if (power.none { it.second === f }) f.property.put("value", f.value.value).put("subName", f.options.first { it.first == f.value.value }.second)
         is PropField.Number -> {
           val v = f.value.value.trim()
           RoutineOperations.validValue(f.spec, v)
@@ -84,6 +86,19 @@ private class AutomationForm(
           f.property.put("value", v).put("subName", v + " " + f.property.optString("unit", ""))
         }
         is PropField.Retained -> {}
+      }
+    }
+    // Power: "Keep same" sends no switch (an AC that's off stays off); on/off write the switch.
+    for ((action, f) in power) {
+      val pk = action.optString("productKey"); val dk = action.optString("deviceKey")
+      val v = f.value.value
+      RoutineOperations.setKeepPower(draft, pk, dk, v == AutomationActionPolicy.KEEP_POWER, schemas[pk])
+      if (v != AutomationActionPolicy.KEEP_POWER) {
+        val props = action.getJSONArray("property")
+        for (k in 0 until props.length()) {
+          val p = props.getJSONObject(k)
+          if (p.optString("code") == "switch") p.put("value", v).put("subName", f.options.first { it.first == v }.second)
+        }
       }
     }
   }
@@ -103,6 +118,7 @@ private fun buildForm(draft: JSONObject, original: JSONObject, schemas: Map<Stri
     timers += TimerField(timer, timer.optString("time"), days, timer.optString("timeZone"))
   }
   val sections = ArrayList<Pair<String, List<PropField>>>()
+  val power = ArrayList<Pair<JSONObject, PropField.Choice>>()
   val actions = draft.getJSONArray("actions")
   for (i in 0 until actions.length()) {
     val action = actions.getJSONObject(i)
@@ -130,15 +146,27 @@ private fun buildForm(draft: JSONObject, original: JSONObject, schemas: Map<Stri
         val opts = (0 until options.length()).map { k -> options.getJSONObject(k).let { it.optString("value") to it.optString("name") } }
         val current = property.optString("value")
         if (opts.none { it.first == current }) fields += PropField.Retained(label, "Unknown value · kept as is")
-        else fields += PropField.Choice(label, property, code, opts, mutableStateOf(current), spec)
+        else if (code == "switch" && action.optInt("type") == 2) {
+          val c = PropField.Choice(label, property, code, opts + (AutomationActionPolicy.KEEP_POWER to "Keep same"), mutableStateOf(current), spec)
+          power += action to c
+          fields += c
+        } else fields += PropField.Choice(label, property, code, opts, mutableStateOf(current), spec)
       } else if (spec.optJSONObject("specs") != null) {
         val f = numberField(label, property, code, spec, property.optString("value"), if (code == "temp_set") unit else "", code == "temp_set")
         fields += f ?: PropField.Retained(label, property.optString("value") + " · kept as is")
       } else fields += PropField.Retained(label, property.optString("value") + " · kept as is")
     }
+    // A step that leaves power alone has no switch: show Power as "Keep same".
+    val spec = RoutineOperations.findProperty(schema, "switch")
+    if (action.optInt("type") == 2 && power.none { it.first === action } && spec != null && spec.optString("subType") == "RW") {
+      val opts = spec.optJSONArray("specs")?.let { o -> (0 until o.length()).map { k -> o.getJSONObject(k).let { it.optString("value") to it.optString("name") } } }.orEmpty()
+      val c = PropField.Choice(RoutinesStore.settingName("switch", spec.optString("name", "switch")), JSONObject().put("code", "switch"), "switch", opts + (AutomationActionPolicy.KEEP_POWER to "Keep same"), mutableStateOf(AutomationActionPolicy.KEEP_POWER), spec)
+      power += action to c
+      fields += c
+    }
     sections += title to fields.sortedBy { fieldOrder(it.label) }
   }
-  return AutomationForm(draft, original, schemas, timers, other, sections, ActiveHours(draft.optJSONObject("precondition"), homeLocation))
+  return AutomationForm(draft, original, schemas, timers, other, sections, ActiveHours(draft.optJSONObject("precondition"), homeLocation), power)
 }
 
 @Composable
@@ -162,9 +190,6 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
   var tested by remember { mutableStateOf<RoutineResult?>(null) }
   val scope = rememberCoroutineScope()
   val title = if (copy) "New automation" else "Edit automation"
-  // "Only if it's already on", per AC this automation sets: key "pk:dk" → (name, power-condition row).
-  val guardable = remember { mutableStateMapOf<String, Pair<String, JSONObject>>() }
-  val guards = remember { mutableStateMapOf<String, Boolean>() }
 
   LaunchedEffect(attempt) {
     loadError = null
@@ -178,18 +203,6 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
       val schemas = store.schemas(pks)
       val draft = if (copy) RoutineOperations.automationCopy(entry.entry) else JSONObject(detail.toString())
       form = buildForm(draft, detail, schemas, store.homeLocation(entry.fid))
-      val acts = draft.getJSONArray("actions")
-      for (i in 0 until acts.length()) {
-        val a = acts.getJSONObject(i)
-        if (a.optInt("type") != 2) continue
-        val pk = a.optString("productKey"); val dk = a.optString("deviceKey")
-        if (pk.isEmpty() || dk.isEmpty()) continue
-        val row = runCatching { store.conditionAbility(pk) }.getOrDefault(emptyList()).firstOrNull { it.optString("code") == "switch" }
-          ?: RoutineOperations.findProperty(schemas[pk], "switch")?.takeIf { it.optString("dataType") == "BOOL" && it.has("id") }
-          ?: continue
-        guardable["$pk:$dk"] = a.optString("name").ifBlank { "Air conditioner" } to row
-        guards["$pk:$dk"] = RoutineOperations.hasPowerGuard(draft, pk, dk)
-      }
     } catch (e: Exception) {
       loadError = "Couldn't load this model's settings. Check your connection and try again.\n\n${e.message ?: ""}"
     }
@@ -217,7 +230,6 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
     onPrimary = {
       try {
         f.apply()
-        RoutineOperations.applyPowerGuards(f.draft, guardable.mapValues { it.value.first }, guards.filterValues { it }.keys.associateWith { guardable[it]!!.second })
         reviewDraft(f.draft)
       } catch (e: Exception) {
         problem = e.message ?: "Check the settings and try again."
@@ -247,23 +259,6 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
       Banner("${f.otherTriggers} device or compound trigger${if (f.otherTriggers > 1) "s are" else " is"} kept unchanged.", Coolhome.colors.brand)
     }
     ActiveHoursEditor(f.hours)
-    if (guardable.isNotEmpty()) {
-      Spacer(Modifier.height(18.dp))
-      SectionLabel("Only if it's already on")
-      Group {
-        guardable.entries.toList().forEachIndexed { i, (key, v) ->
-          if (i > 0) net.coolhome.companion.ui.components.GroupDivider()
-          val on = guards[key] == true
-          ListRow(
-            v.first,
-            subtitle = if (on) "If it's off at that moment, nothing happens" else "Set (and switched on) every time",
-            icon = Icons.Rounded.PlayArrow,
-            chevron = false,
-            trailing = { net.coolhome.companion.ui.components.CoolSwitch(on, { guards[key] = it }) },
-          )
-        }
-      }
-    }
     f.sections.forEach { (device, fields) ->
       Spacer(Modifier.height(18.dp))
       SectionLabel(device)
@@ -274,8 +269,7 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
       ListRow("Test the steps now", subtitle = "Runs them once on your AC without saving", icon = Icons.Rounded.PlayArrow, enabled = !busy, onClick = {
         try {
           f.apply()
-          RoutineOperations.applyPowerGuards(f.draft, guardable.mapValues { it.value.first }, guards.filterValues { it }.keys.associateWith { guardable[it]!!.second })
-          RoutineOperations.validateDraft(f.draft, f.schemas, f.original, copy)
+            RoutineOperations.validateDraft(f.draft, f.schemas, f.original, copy)
           testing = JSONObject(f.draft.toString())
         } catch (e: Exception) {
           problem = e.message ?: "Check the settings and try again."

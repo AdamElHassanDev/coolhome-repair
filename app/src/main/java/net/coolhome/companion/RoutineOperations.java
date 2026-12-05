@@ -814,58 +814,63 @@ public final class RoutineOperations {
         .put("tempUnitValue", "0");
   }
 
-  /** True when [draft] has a "power is on" condition for this AC (the "only if it's already on" guard). */
-  public static boolean hasPowerGuard(JSONObject draft, String pk, String dk) {
-    JSONArray c = draft.optJSONArray("conditions");
-    if (c != null)
-      for (int i = 0; i < c.length(); i++) if (isPowerGuard(c.optJSONObject(i), pk, dk)) return true;
-    return false;
+  /** True when this AC's step leaves power alone ("only if it's already on"): no switch is sent. */
+  public static boolean keepsPower(JSONObject draft, String pk, String dk) {
+    JSONObject a = acAction(draft, pk, dk);
+    return a != null && powerValue(a) == null;
   }
 
-  private static boolean isPowerGuard(JSONObject c, String pk, String dk) {
-    if (c == null || c.optInt("type", -1) != 0) return false;
-    if (!pk.equals(c.optString("productKey")) || !dk.equals(c.optString("deviceKey"))) return false;
-    JSONArray p = c.optJSONArray("property");
-    if (p == null || p.length() != 1) return false;
-    JSONObject r = p.optJSONObject(0);
-    return r != null && "switch".equals(r.optString("code")) && "==".equals(r.optString("compare")) && "true".equals(r.optString("value"));
+  /** True when the step can be made "only if it's already on": it turns the AC on or leaves power alone. */
+  public static boolean canKeepPower(JSONObject draft, String pk, String dk) {
+    JSONObject a = acAction(draft, pk, dk);
+    return a != null && !"false".equals(powerValue(a));
+  }
+
+  private static JSONObject acAction(JSONObject draft, String pk, String dk) {
+    JSONArray actions = draft.optJSONArray("actions");
+    if (actions != null)
+      for (int i = 0; i < actions.length(); i++) {
+        JSONObject a = actions.optJSONObject(i);
+        if (a != null && a.optInt("type") == 2 && pk.equals(a.optString("productKey")) && dk.equals(a.optString("deviceKey"))) return a;
+      }
+    return null;
+  }
+
+  private static String powerValue(JSONObject action) {
+    JSONArray p = action.optJSONArray("property");
+    if (p != null)
+      for (int i = 0; i < p.length(); i++) {
+        JSONObject r = p.optJSONObject(i);
+        if (r != null && "switch".equals(r.optString("code"))) return r.optString("value");
+      }
+    return null;
   }
 
   /**
-   * Makes [draft] run its AC steps only when those ACs are already on: adds or removes a "power is on"
-   * condition per AC ("pk:dk" → power-condition row, names by the same key) and requires every condition. Existing
-   * conditions are kept as they are. Refuses combinations that would change what else triggers it.
+   * "Only if it's already on" for an existing step: [keep] removes its "turn on" so the AC's power
+   * is left alone (an AC that's off stores the settings and stays off); otherwise "turn on" is put
+   * back first in the step (the caller then sets it to on or off).
    */
-  public static void applyPowerGuards(JSONObject draft, Map<String, String> names, Map<String, JSONObject> wanted) throws Exception {
-    JSONArray old = draft.getJSONArray("conditions");
-    JSONArray kept = new JSONArray();
-    boolean hadGuard = false;
-    for (int i = 0; i < old.length(); i++) {
-      JSONObject c = old.getJSONObject(i);
-      boolean guard = isPowerGuard(c, c.optString("productKey"), c.optString("deviceKey"));
-      if (guard) hadGuard = true;
-      else kept.put(c);
-    }
-    int timers = 0, others = 0;
-    for (int i = 0; i < kept.length(); i++) {
-      if (kept.getJSONObject(i).has("timer")) timers++;
-      else others++;
-    }
-    if (!wanted.isEmpty()) {
-      if (timers > 1)
-        throw new IllegalArgumentException("\"Only if it's already on\" works with one time. Make a separate automation for each time.");
-      if (others > 0 && draft.optInt("conditionType", MATCH_ANY) != MATCH_ALL && !hadGuard)
-        throw new IllegalArgumentException("This automation runs when any of its conditions happens, so \"Only if it's already on\" would change when it runs. Make a new one with + › \"Change an AC only if it's on\".");
-      for (Map.Entry<String, JSONObject> e : wanted.entrySet()) {
-        String[] k = e.getKey().split(":", 2);
-        kept.put(deviceCondition(k[0], k[1], names.get(e.getKey()), e.getValue(), "==", "true"));
+  public static void setKeepPower(JSONObject draft, String pk, String dk, boolean keep, JSONObject schema) throws Exception {
+    JSONArray actions = draft.getJSONArray("actions");
+    for (int i = 0; i < actions.length(); i++) {
+      JSONObject a = actions.getJSONObject(i);
+      if (a.optInt("type") != 2 || !pk.equals(a.optString("productKey")) || !dk.equals(a.optString("deviceKey"))) continue;
+      String power = powerValue(a);
+      JSONArray props = a.getJSONArray("property");
+      if (keep && power != null) {
+        JSONArray kept = new JSONArray();
+        for (int k = 0; k < props.length(); k++)
+          if (!"switch".equals(props.getJSONObject(k).optString("code"))) kept.put(props.get(k));
+        if (kept.length() == 0) throw new IllegalArgumentException("Choose at least one setting to change");
+        a.put("property", kept);
+      } else if (!keep && power == null) {
+        JSONObject on = deviceAction(pk, dk, a.optString("name"), schema, java.util.Collections.singletonMap("switch", "true")).getJSONArray("property").getJSONObject(0);
+        JSONArray withOn = new JSONArray().put(on);
+        for (int k = 0; k < props.length(); k++) withOn.put(props.get(k));
+        a.put("property", withOn);
       }
-      draft.put("conditionType", MATCH_ALL);
-    } else if (hadGuard && kept.length() <= 1) {
-      draft.put("conditionType", MATCH_ANY);
     }
-    draft.put("conditions", kept);
-    resort(draft);
   }
 
   /** Numbers conditions and actions 1..n in list order (official SORT_START = 1). */
