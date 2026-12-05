@@ -1,0 +1,372 @@
+{
+ "complete": true,
+ "finishedAtEpochMs": 0,
+ "scopes": [
+  {
+   "fid": "demo-home",
+   "family": {
+    "familyName": "Home"
+   },
+   "automations": {
+    "details": [
+     {
+      "id": "101",
+      "complete": true,
+      "summary": {
+       "automationId": 101,
+       "name": "Summer Morning",
+       "status": true
+      },
+      "response": {
+       "code": 200,
+       "data": {
+        "automationId": 101,
+        "fid": "demo-home",
+        "name": "Summer Morning",
+        "nameType": 2,
+        "conditionType": 1,
+        "precondition": {
+         "effectTimeType": 2,
+         "effectDateType": 0,
+         "effectDate": "",
+         "location": "",
+         "timeZone": "GMT+03:00"
+        },
+        "conditions": [
+         {
+          "type": 1,
+          "sort": 1,
+          "tempUnitValue": "0",
+          "timer": {
+           "type": 1,
+           "time": "08:00",
+           "dayOfWeek": "1,2,3,4,5,6,7",
+           "timeZone": "GMT+03:00"
+          }
+         }
+        ],
+        "actions": [
+         {
+          "type": 2,
+          "productKey": "demo",
+          "deviceKey": "ac",
+          "name": "Living room",
+          "sort": 1,
+          "tempUnitValue": "0",
+          "property": [
+           {
+            "id": 1,
+            "code": "switch",
+            "name": "Switch",
+            "dataType": "BOOL",
+            "value": "true",
+            "subName": "On"
+           },
+           {
+            "id": 4,
+            "code": "mode",
+            "name": "Mode",
+            "dataType": "ENUM",
+            "value": "1",
+            "subName": "Cool"
+           },
+           {
+            "id": 2,
+            "code": "temp_set",
+            "name": "Temperature Setting",
+            "dataType": "FLOAT",
+            "value": "19",
+            "subName": "19\u00b0C",
+            "unit": "\u00b0C"
+           },
+           {
+            "id": 19,
+            "code": "temp_unit",
+            "name": "Temperature Scale Unit",
+            "dataType": "ENUM",
+            "value": "0",
+            "subName": "Celsius"
+           },
+           {
+            "id": 5,
+            "code": "fan_speed",
+            "name": "Wind Speed",
+            "dataType": "ENUM",
+            "value": "5",
+            "subName": "High"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     },
+     {
+      "id": "102",
+      "complete": true,
+      "summary": {
+       "automationId": 102,
+       "name": "Evening 24 (keep same)",
+       "status": true
+      },
+      "response": {
+       "code": 200,
+       "data": {
+        "automationId": 102,
+        "fid": "demo-home",
+        "name": "Evening 24 (keep same)",
+        "nameType": 2,
+        "conditionType": 1,
+        "precondition": {
+         "effectTimeType": 2,
+         "effectDateType": 0,
+         "effectDate": "",
+         "location": "",
+         "timeZone": "GMT+03:00"
+        },
+        "conditions": [
+         {
+          "type": 1,
+          "sort": 1,
+          "tempUnitValue": "0",
+          "timer": {
+           "type": 1,
+           "time": "18:00",
+           "dayOfWeek": "1,2,3,4,5,6,7",
+           "timeZone": "GMT+03:00"
+          }
+         }
+        ],
+        "actions": [
+         {
+          "type": 2,
+          "productKey": "demo",
+          "deviceKey": "ac",
+          "name": "Living room",
+          "sort": 1,
+          "tempUnitValue": "0",
+          "property": [
+           {
+            "id": 2,
+            "code": "temp_set",
+            "name": "Temperature Setting",
+            "dataType": "FLOAT",
+            "value": "24",
+            "subName": "24\u00b0C",
+            "unit": "\u00b0C"
+           },
+           {
+            "id": 19,
+            "code": "temp_unit",
+            "name": "Temperature Scale Unit",
+            "dataType": "ENUM",
+            "value": "0",
+            "subName": "Celsius"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     },
+     {
+      "id": "103",
+      "complete": true,
+      "summary": {
+       "automationId": 103,
+       "name": "Weekday cool-down",
+       "status": false
+      },
+      "response": {
+       "code": 200,
+       "data": {
+        "automationId": 103,
+        "fid": "demo-home",
+        "name": "Weekday cool-down",
+        "nameType": 2,
+        "conditionType": 1,
+        "precondition": {
+         "effectTimeType": 2,
+         "effectDateType": 0,
+         "effectDate": "",
+         "location": "",
+         "timeZone": "GMT+03:00"
+        },
+        "conditions": [
+         {
+          "type": 1,
+          "sort": 1,
+          "tempUnitValue": "0",
+          "timer": {
+           "type": 2,
+           "time": "17:30",
+           "dayOfWeek": "1,2,3,4,5",
+           "timeZone": "GMT+03:00"
+          }
+         }
+        ],
+        "actions": [
+         {
+          "type": 2,
+          "productKey": "demo",
+          "deviceKey": "ac",
+          "name": "Living room",
+          "sort": 1,
+          "tempUnitValue": "0",
+          "property": [
+           {
+            "id": 1,
+            "code": "switch",
+            "name": "Switch",
+            "dataType": "BOOL",
+            "value": "true",
+            "subName": "On"
+           },
+           {
+            "id": 4,
+            "code": "mode",
+            "name": "Mode",
+            "dataType": "ENUM",
+            "value": "1",
+            "subName": "Cool"
+           },
+           {
+            "id": 2,
+            "code": "temp_set",
+            "name": "Temperature Setting",
+            "dataType": "FLOAT",
+            "value": "23",
+            "subName": "23\u00b0C",
+            "unit": "\u00b0C"
+           },
+           {
+            "id": 19,
+            "code": "temp_unit",
+            "name": "Temperature Scale Unit",
+            "dataType": "ENUM",
+            "value": "0",
+            "subName": "Celsius"
+           },
+           {
+            "id": 5,
+            "code": "fan_speed",
+            "name": "Wind Speed",
+            "dataType": "ENUM",
+            "value": "3",
+            "subName": "Medium"
+           }
+          ]
+         }
+        ]
+       }
+      }
+     }
+    ]
+   },
+   "scenes": {
+    "details": [
+     {
+      "id": "201",
+      "complete": true,
+      "response": {
+       "code": 200,
+       "data": {
+        "sceneId": "201",
+        "isCommon": true,
+        "sceneInfo": {
+         "name": "Bedtime",
+         "icon": "quec_enboli_scene_s_3.png",
+         "metaDataList": [
+          {
+           "productKey": "demo",
+           "deviceKey": "ac",
+           "deviceName": "Living room",
+           "deviceType": 1,
+           "actionList": [
+            {
+             "id": 1,
+             "code": "switch",
+             "name": "Switch",
+             "dataType": "BOOL",
+             "type": "PROPERTY",
+             "subType": "RW",
+             "value": "true",
+             "subName": "On"
+            },
+            {
+             "id": 4,
+             "code": "mode",
+             "name": "Mode",
+             "dataType": "ENUM",
+             "type": "PROPERTY",
+             "subType": "RW",
+             "value": "1",
+             "subName": "Cool"
+            },
+            {
+             "id": 2,
+             "code": "temp_set",
+             "name": "Temperature Setting",
+             "dataType": "FLOAT",
+             "type": "PROPERTY",
+             "subType": "RW",
+             "value": "25",
+             "subName": "25"
+            },
+            {
+             "id": 28,
+             "code": "sleep",
+             "name": "Sleep",
+             "dataType": "BOOL",
+             "type": "PROPERTY",
+             "subType": "RW",
+             "value": "true",
+             "subName": "On"
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     },
+     {
+      "id": "202",
+      "complete": true,
+      "response": {
+       "code": 200,
+       "data": {
+        "sceneId": "202",
+        "isCommon": false,
+        "sceneInfo": {
+         "name": "All off",
+         "icon": "quec_enboli_scene_s_1.png",
+         "metaDataList": [
+          {
+           "productKey": "demo",
+           "deviceKey": "ac",
+           "deviceName": "Living room",
+           "deviceType": 1,
+           "actionList": [
+            {
+             "id": 1,
+             "code": "switch",
+             "name": "Switch",
+             "dataType": "BOOL",
+             "type": "PROPERTY",
+             "subType": "RW",
+             "value": "false",
+             "subName": "Off"
+            }
+           ]
+          }
+         ]
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}
