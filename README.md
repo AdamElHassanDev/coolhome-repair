@@ -86,8 +86,9 @@ It still runs entirely in the Coolhome cloud like any other automation, so my ph
 - **Everything the official control screen has**, with the same rules. Changing mode switches off the things the official app switches off (Eco, Sleep, the sleep curve, Turbo and Quiet where they don't apply). The temperature locks in Auto, Fan and Eco, and controls grey out while the AC is off or offline.
 - **°C and °F**, using the official app's own conversion table rather than a formula, so 26 °C shows as 78 °F, exactly like the official app.
 - **Comfort:** Eco, Sleep, Turbo, Quiet, display light. **Care:** Health, Dry, self-clean, 57 °C sterilise, with the official warnings.
-- **Airflow:** up-down swing, "comfort air" that blows away from you, left-right swing.
+- **Airflow, quick and precise:** one-tap up-down swing and "comfort air" (blows away from you), plus every direction the AC's schema lists: up-down fixed, swing, soft air, up (ceiling) or down (floor); left-right fixed, full swing, or swing over just the **left side** or **right side**. The official app never offers the side swings, so whether your unit follows them is something to check at the AC. Coolhome has no fin angle setting at all, so there's no way to read or set an exact fin position.
 - **Timers** (switch on or off at set times) and **sleep curves** (hour-by-hour temperatures through the night, with a draggable chart), both running in the cloud.
+- **Light and dark mode**, following your phone by default, or set to always light / always dark under Account › Appearance.
 - **A status line** under the dial: self-cleaning, sleep curve running, or "Timer: on at 07:00".
 - **Alarms** when the AC reports a fault, plus the alarm history.
 - **For other models:** anything extra a model declares (gear/power level, countdown, humidity and so on) gets a control automatically, checked against that model's own limits. My AC doesn't have those, so the demo fakes a few to show it.
@@ -254,7 +255,7 @@ Being honest about the gaps:
 
 - **"Keep same" hasn't had its first real 18:00 run yet.** The cloud accepts it, and the AC behaves correctly when tested directly.
 - **Energy charts.** The official app never actually uses the cloud's chart service, so I couldn't confirm what its options mean. Live power and running time show if your AC reports them.
-- **Gear control** only appears for models that have it. Mine doesn't.
+- **Gear control** only appears for models that have it. Mine doesn't, and it can't even be viewed: my model's schema has no gear property, so the AC never reports one to the cloud.
 - **Fahrenheit** works the way the official panel does it, but my unit runs in Celsius, so °F hasn't been tested on real hardware.
 - **Bluetooth setup, QR binding, sharing, members and groups** are rebuilt from the official app's code and tested offline, but I haven't added a new AC or shared one for real yet.
 - **Schedules run in the Coolhome cloud**, not on the phone. If their cloud goes down, so do the schedules.
