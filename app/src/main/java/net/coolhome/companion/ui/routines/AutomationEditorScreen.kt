@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -24,6 +25,7 @@ import net.coolhome.companion.data.AppGraph
 import net.coolhome.companion.data.RoutineResult
 import net.coolhome.companion.data.RoutinesStore
 import net.coolhome.companion.data.dayLabel
+import net.coolhome.companion.data.zoneLabel
 import net.coolhome.companion.ui.components.Banner
 import net.coolhome.companion.ui.components.ConfirmSheet
 import net.coolhome.companion.ui.components.Group
@@ -49,6 +51,7 @@ private class AutomationForm(
   val timers: List<TimerField>,
   val otherTriggers: Int,
   val sections: List<Pair<String, List<PropField>>>,
+  val hours: ActiveHours,
 ) {
   var name by mutableStateOf(draft.optString("name"))
 
@@ -57,10 +60,13 @@ private class AutomationForm(
     val n = name.trim()
     if (n.isEmpty() || n.length > 30) throw IllegalArgumentException("Enter a name of 1–30 characters")
     draft.put("name", n)
+    // Active hours: an untouched precondition is sent back exactly as read.
+    val zone = timers.firstOrNull()?.zone?.let { runCatching { RoutineOperations.offset(it) }.getOrNull() } ?: OffsetDateTime.now().offset
+    hours.build(zone)?.let { draft.put("precondition", it) }
     for (t in timers) {
       val d = t.days.sorted().joinToString(",")
       if (!t.time.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))) throw IllegalArgumentException("Time must be HH:mm")
-      java.time.ZoneOffset.of(t.zone)
+      RoutineOperations.offset(t.zone)
       t.timer.put("time", t.time).put("dayOfWeek", d).put("timeZone", t.zone).put("type", if (d.isEmpty()) 0 else if (d == "1,2,3,4,5,6,7") 1 else 2)
     }
     for ((_, fields) in sections) for (f in fields) {
@@ -82,7 +88,7 @@ private class AutomationForm(
   }
 }
 
-private fun buildForm(draft: JSONObject, original: JSONObject, schemas: Map<String, JSONObject>): AutomationForm {
+private fun buildForm(draft: JSONObject, original: JSONObject, schemas: Map<String, JSONObject>, homeLocation: String?): AutomationForm {
   val timers = ArrayList<TimerField>()
   var other = 0
   val conditions = draft.getJSONArray("conditions")
@@ -131,11 +137,16 @@ private fun buildForm(draft: JSONObject, original: JSONObject, schemas: Map<Stri
     }
     sections += title to fields.sortedBy { fieldOrder(it.label) }
   }
-  return AutomationForm(draft, original, schemas, timers, other, sections)
+  return AutomationForm(draft, original, schemas, timers, other, sections, ActiveHours(draft.optJSONObject("precondition"), homeLocation))
 }
 
 @Composable
 fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
+  // No source automation: build one from scratch.
+  if (id.isEmpty()) {
+    NewAutomationScreen(onDone)
+    return
+  }
   val store = AppGraph.routines ?: return
   val entry = remember(id) { store.state.value.automations.firstOrNull { it.id == id } }
   var form by remember { mutableStateOf<AutomationForm?>(null) }
@@ -146,6 +157,8 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
   var result by remember { mutableStateOf<RoutineResult?>(null) }
   var busy by remember { mutableStateOf(false) }
   var json by remember { mutableStateOf(false) }
+  var testing by remember { mutableStateOf<JSONObject?>(null) }
+  var tested by remember { mutableStateOf<RoutineResult?>(null) }
   val scope = rememberCoroutineScope()
   val title = if (copy) "New automation" else "Edit automation"
 
@@ -160,7 +173,7 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
       val pks = (0 until detail.getJSONArray("actions").length()).map { detail.getJSONArray("actions").getJSONObject(it).optString("productKey") }
       val schemas = store.schemas(pks)
       val draft = if (copy) RoutineOperations.automationCopy(entry.entry) else JSONObject(detail.toString())
-      form = buildForm(draft, detail, schemas)
+      form = buildForm(draft, detail, schemas, store.homeLocation(entry.fid))
     } catch (e: Exception) {
       loadError = "Couldn't load this model's settings. Check your connection and try again.\n\n${e.message ?: ""}"
     }
@@ -216,13 +229,26 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
       Spacer(Modifier.height(16.dp))
       Banner("${f.otherTriggers} device or compound trigger${if (f.otherTriggers > 1) "s are" else " is"} kept unchanged.", Coolhome.colors.brand)
     }
+    ActiveHoursEditor(f.hours)
     f.sections.forEach { (device, fields) ->
       Spacer(Modifier.height(18.dp))
       SectionLabel(device)
       Column(Modifier.padding(top = 0.dp)) { PropEditors(fields) }
     }
+    Spacer(Modifier.height(14.dp))
+    Group {
+      ListRow("Test the steps now", subtitle = "Runs them once on your AC without saving", icon = Icons.Rounded.PlayArrow, enabled = !busy, onClick = {
+        try {
+          f.apply()
+          RoutineOperations.validateDraft(f.draft, f.schemas, f.original, copy)
+          testing = JSONObject(f.draft.toString())
+        } catch (e: Exception) {
+          problem = e.message ?: "Check the settings and try again."
+        }
+      })
+    }
     Spacer(Modifier.height(20.dp))
-    Text("Runs in the Coolhome cloud at the set time, even if your phone is off.", style = Type.caption, color = Coolhome.colors.inkFaint, modifier = Modifier.padding(horizontal = 6.dp))
+    Text("Runs in the cloud at the set time, even if your phone is off.", style = Type.caption, color = Coolhome.colors.inkFaint, modifier = Modifier.padding(horizontal = 6.dp))
   }
 
   if (json)
@@ -257,13 +283,34 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
       busy = busy,
       details = {
         val sched = (0 until draft.getJSONArray("conditions").length()).mapNotNull { draft.getJSONArray("conditions").getJSONObject(it).optJSONObject("timer") }
-        sched.forEach { Text("${it.optString("time")} · ${dayLabel(it.optString("dayOfWeek"))} · UTC${it.optString("timeZone")}", style = Type.bodyStrong, color = Coolhome.colors.ink) }
+        sched.forEach { Text("${it.optString("time")} · ${dayLabel(it.optString("dayOfWeek"))} · ${zoneLabel(it.optString("timeZone"))}", style = Type.bodyStrong, color = Coolhome.colors.ink) }
+        activeHoursLine(draft.optJSONObject("precondition"))?.let { Text(it, style = Type.body, color = Coolhome.colors.inkSoft) }
         Spacer(Modifier.height(12.dp))
         ActionsGroup(RoutinesStore.automationActions(draft))
         Text("A backup is saved first, the change is sent once, then checked against Coolhome.", style = Type.caption, color = Coolhome.colors.inkFaint)
       },
     )
   }
+  testing?.let { draft ->
+    ConfirmSheet(
+      "Test these steps now?",
+      "Your AC changes right away, once. Nothing is saved.",
+      "Test now",
+      onConfirm = {
+        busy = true
+        scope.launch {
+          val r = store.testAutomation(entry.fid, draft)
+          busy = false
+          testing = null
+          tested = r
+        }
+      },
+      onDismiss = { if (!busy) testing = null },
+      busy = busy,
+      details = { ActionsGroup(RoutinesStore.automationActions(draft)) },
+    )
+  }
+  tested?.let { r -> MessageSheet(r.title(), r.detail()) { tested = null } }
   problem?.let { MessageSheet("Check the settings", it) { problem = null } }
   result?.let { r ->
     when (r) {
@@ -275,15 +322,18 @@ fun AutomationEditorScreen(id: String, copy: Boolean, onDone: () -> Unit) {
 
 @Composable
 private fun ZoneRow(zone: String, onChange: (String) -> Unit) {
-  val phone = OffsetDateTime.now().offset.id.let { if (it == "Z") "+00:00" else it }
+  val phoneOffset = OffsetDateTime.now().offset
+  val phone = phoneOffset.id.let { if (it == "Z") "+00:00" else it }
+  val same = runCatching { RoutineOperations.offset(zone) == phoneOffset }.getOrDefault(false)
   Spacer(Modifier.height(14.dp))
   Group {
     ListRow(
-      "Time zone UTC$zone",
-      subtitle = if (zone != phone) "Your phone is on UTC$phone. Tap to use it." else "Same as your phone",
+      "Time zone ${zoneLabel(zone)}",
+      subtitle = if (!same) "Your phone is on UTC$phone. Tap to use it." else "Same as your phone",
       icon = Icons.Rounded.Public,
       chevron = false,
-      onClick = if (zone != phone) ({ onChange(phone) }) else null,
+      // Keep the spelling the rule already uses ("GMT+03:00" for rules made here, "+03:00" otherwise).
+      onClick = if (!same) ({ onChange(if (zone.trim().startsWith("GMT")) RoutineOperations.officialZone(phoneOffset) else phone) }) else null,
     )
   }
 }
