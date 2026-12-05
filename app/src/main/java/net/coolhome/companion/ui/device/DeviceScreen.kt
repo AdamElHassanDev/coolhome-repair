@@ -944,18 +944,54 @@ private fun AirflowSection(s: AcState, controller: Ac, accent: Color) {
       }
       if (hasH) Spacer(Modifier.height(10.dp))
     }
-    if ((hasV && !fiveWay) || hasH)
+    if (hasV || hasH)
       Group {
-        if (hasV && !fiveWay) AirflowRow("Up and down", Icons.Rounded.SwapVert, "fan_type", s, controller, accent, enabledHere = on && mode != "0" && mode != "4")
-        if (hasV && !fiveWay && hasH) GroupDivider(16.dp)
-        // Module 1330: left-right is a plain on/off swing (1 ↔ 0).
-        if (hasH) AirflowRow("Left and right", Icons.Rounded.SwapHoriz, "horizontal", s, controller, accent, only = setOf("0", "1"), enabledHere = on)
+        // Every direction the schema declares, not just the panel's two tiles. Comfort/fixed
+        // directions (2, 9, 10) follow module 1330: not in Auto or Fan; swing (0/1) always.
+        if (hasV)
+          AirflowRow(
+            if (fiveWay) "Up-down direction" else "Up and down",
+            Icons.Rounded.SwapVert,
+            "fan_type",
+            s,
+            controller,
+            accent,
+            enabledHere = on,
+            labels = mapOf("0" to "Fixed", "1" to "Swing", "2" to "Soft air", "9" to "Up (ceiling)", "10" to "Down (floor)"),
+            chipEnabled = { it == "0" || it == "1" || (mode != "0" && mode != "4") },
+          )
+        if (hasV && hasH) GroupDivider(16.dp)
+        // The official panel only toggles 0 ↔ 1; the schema also lists partial-width swings.
+        if (hasH)
+          AirflowRow(
+            "Left and right",
+            Icons.Rounded.SwapHoriz,
+            "horizontal",
+            s,
+            controller,
+            accent,
+            enabledHere = on,
+            labels = mapOf("0" to "Fixed", "1" to "Full swing", "2" to "Left side", "3" to "Right side"),
+            note = if (s.options("horizontal").any { it.first == "2" || it.first == "3" }) "Left and right side swing over part of the width. Listed for this model but not used by the official app, so check the fins to see if your AC follows." else null,
+          )
       }
   }
 }
 
 @Composable
-private fun AirflowRow(title: String, icon: ImageVector, code: String, s: AcState, controller: Ac, accent: Color, only: Set<String>? = null, enabledHere: Boolean = true) {
+private fun AirflowRow(
+  title: String,
+  icon: ImageVector,
+  code: String,
+  s: AcState,
+  controller: Ac,
+  accent: Color,
+  only: Set<String>? = null,
+  enabledHere: Boolean = true,
+  labels: Map<String, String> = emptyMap(),
+  chipEnabled: (String) -> Boolean = { true },
+  note: String? = null,
+) {
   val selected = s.value(code)?.toString() ?: s.shown(code)?.toString()
   val pending = s.pending(code)?.desiredValue?.toString()
   val enabled = s.supported(code) && enabledHere
@@ -976,8 +1012,8 @@ private fun AirflowRow(title: String, icon: ImageVector, code: String, s: AcStat
             .clip(Radii.pill)
             .background(bg)
             .semantics { stateDescription = if (isSel) "Selected" else "" }
-            .pressable(enabled = enabled && !isSel && pending == null, role = Role.RadioButton) { controller.send(code, k) }
-            .alpha(if (enabled || isSel) 1f else 0.5f)
+            .pressable(enabled = enabled && chipEnabled(k) && !isSel && pending == null, role = Role.RadioButton) { controller.send(code, k) }
+            .alpha(if ((enabled && chipEnabled(k)) || isSel) 1f else 0.5f)
             .padding(horizontal = 16.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -985,10 +1021,11 @@ private fun AirflowRow(title: String, icon: ImageVector, code: String, s: AcStat
             CircularProgressIndicator(Modifier.size(14.dp), color = accent, strokeWidth = 2.dp)
             Spacer(Modifier.width(8.dp))
           }
-          Text(s.label(code, k), style = Type.captionStrong, color = if (isSel) Color.White else Coolhome.colors.ink)
+          Text(labels[k] ?: s.label(code, k), style = Type.captionStrong, color = if (isSel) Color.White else Coolhome.colors.ink)
         }
       }
     }
+    note?.let { Text(it, style = Type.caption, color = Coolhome.colors.inkSoft, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)) }
   }
 }
 
