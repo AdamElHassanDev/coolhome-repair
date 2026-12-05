@@ -236,6 +236,7 @@ Some other rules:
 - **Quick taps are merged.** Hit + five times and it sends one clean change, not five requests racing each other.
 - **No offline queue.** If the AC can't be reached, controls are disabled. Nothing gets saved up and fired off later when you've forgotten about it.
 - **No automatic retries.** A retry can apply the same thing twice, so the app sends once and reports what happened.
+- **The connection heals itself.** Every way the live link can fail ends in a retry, never a dead end. Retries start fast (½ s, 1 s, 2 s…). Switching between Wi-Fi and mobile data reconnects straight away. A freshly connected AC is asked for its state every few seconds until it answers. Opening an AC, tapping Retry now or touching a control while it isn't live reconnects immediately. You never have to close and reopen the app.
 - **Old messages can't overwrite new ones.** Late, repeated or out-of-order messages from the cloud get ignored.
 
 **Changing a schedule always goes the same way:**
