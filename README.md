@@ -85,7 +85,7 @@ If I can't fix their app, I can write one that talks to the same cloud. My AC do
 
 That meant figuring out each piece properly:
 
-- **Signing in.** The app signs in to the same Coolhome cloud with my normal account. The client config it needs (the identifiers the official app uses to talk to the cloud) is pulled out of the official APK on my own phone with a small script, and isn't stored in this repo. My password is never saved; the session token is kept encrypted with Android's Keystore.
+- **Signing in.** The app signs in to the same Coolhome cloud with my normal account. The client config it needs (the identifiers the official app uses to talk to the cloud) is pulled out of the official APK on my own phone with a small script, and isn't stored in this repo. My password is never saved. Each account's session (access and refresh token) is kept encrypted with Android's Keystore and renewed using the same refresh call the official app makes (worked out from its code; not yet tried against the live server). I can save more than one account and switch between them from the Account tab.
 - **Live state.** The AC reports its state over MQTT, and I worked out the newer v2 feedback channel the official app uses. That's the source of truth: what the AC says it's doing.
 - **What my model can actually do.** Instead of guessing, the app reads the product schema and builds the controls from it. If my model doesn't advertise a feature, there's no button for it.
 - **The schedules.** List them, open them, see exactly what they do, edit them, switch them on and off, duplicate them, delete them. Same for scenes.

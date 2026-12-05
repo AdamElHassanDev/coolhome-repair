@@ -16,7 +16,7 @@ public final class DeviceRenameOfflineTest {
     if (!ok) throw new AssertionError(message);
   }
 
-  private static final class Fake extends HttpsURLConnection {
+  private static class Fake extends HttpsURLConnection {
     int status = 200;
     String response = "{\"code\":200,\"msg\":\"\",\"data\":null}";
     final ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -128,7 +128,7 @@ public final class DeviceRenameOfflineTest {
             "t",
             url -> {
               Fake r = new Fake(url);
-              r.response = "{\"code\":5032,\"msg\":\"Device not bound\"}";
+              r.response = "{\"code\":5002,\"msg\":\"Device not bound\"}";
               return r;
             });
     try {
@@ -136,6 +136,74 @@ public final class DeviceRenameOfflineTest {
       throw new AssertionError("expected rejection");
     } catch (QuecDeviceClient.RejectedException e) {
       check(e.getMessage().equals("Device not bound"), e.getMessage());
+    }
+    // 5032 = expired token (official StatusCode.TOKEN_INVALID): renew, never replay the write.
+    final String[] renewedFrom = {null};
+    final List<String> sentAuth = new ArrayList<>();
+    TokenSource renewing =
+        new TokenSource() {
+          String token = "old";
+
+          public String current() {
+            return token;
+          }
+
+          public String renew(String rejected) {
+            renewedFrom[0] = rejected;
+            return token = "new";
+          }
+
+          public void invalidated(String rejected) {}
+        };
+    QuecDeviceClient expired =
+        new QuecDeviceClient(
+            renewing,
+            url -> {
+              Fake r =
+                  new Fake(url) {
+                    @Override
+                    public void setRequestProperty(String k, String v) {
+                      super.setRequestProperty(k, v);
+                      if (k.equals("Authorization")) sentAuth.add(v);
+                    }
+                  };
+              r.response = "{\"code\":5032,\"msg\":\"token invalid\"}";
+              return r;
+            });
+    try {
+      expired.rename("p", "d", "Name");
+      throw new AssertionError("expected session rejection");
+    } catch (TokenSource.SessionExpiredException e) {
+      check(e.renewed, "reports renewal");
+      check("old".equals(renewedFrom[0]), "renews the rejected token");
+      check(sentAuth.equals(Collections.singletonList("old")), "write sent once, not replayed: " + sentAuth);
+    }
+    final boolean[] invalidated = {false};
+    QuecDeviceClient revoked =
+        new QuecDeviceClient(
+            new TokenSource() {
+              public String current() {
+                return "tok";
+              }
+
+              public String renew(String rejected) {
+                throw new AssertionError("5106 must not renew");
+              }
+
+              public void invalidated(String rejected) {
+                invalidated[0] = "tok".equals(rejected);
+              }
+            },
+            url -> {
+              Fake r = new Fake(url);
+              r.response = "{\"code\":5106,\"msg\":\"\"}";
+              return r;
+            });
+    try {
+      revoked.rename("p", "d", "Name");
+      throw new AssertionError("expected session rejection");
+    } catch (TokenSource.SessionExpiredException e) {
+      check(!e.renewed && invalidated[0], "5106 ends the session");
     }
     QuecDeviceClient failing =
         new QuecDeviceClient(

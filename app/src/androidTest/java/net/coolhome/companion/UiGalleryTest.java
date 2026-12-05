@@ -35,15 +35,12 @@ public final class UiGalleryTest extends InstrumentationTestCase {
     assertTrue("A normally authenticated session is required", SessionHolder.hasSession());
     try {
       // Preview the empty login form without clearing or changing the encrypted persisted session.
-      Field tokenField = SessionHolder.class.getDeclaredField("accessToken");
-      tokenField.setAccessible(true);
-      String saved = SessionHolder.getToken();
       Activity login;
       try {
-        tokenField.set(null, null);
+        SessionHolder.overrideForTest(true, null);
         login = launch(LoginActivity.class, null);
       } finally {
-        tokenField.set(null, saved);
+        SessionHolder.overrideForTest(false, null);
       }
       capture(login, "01-login");
       finish(login);

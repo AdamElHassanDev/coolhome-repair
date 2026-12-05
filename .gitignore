@@ -24,3 +24,4 @@ tools/jadx*
 tools/apktool*
 tools/java-format.jar
 tools/jdk-info.json
+tools/__pycache__/
