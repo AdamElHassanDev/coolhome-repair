@@ -11,6 +11,7 @@ My own Android app for my Philips air conditioner. I built it because the offici
 - Then an update removed the part of the app where my schedules lived.
 - The schedules didn't go away. They kept running in the cloud, so my AC kept turning itself on every single day, and there was nothing left in the app to stop it.
 - So I took the app apart, found that everything was still there behind the scenes, and built my own app on top of the same cloud.
+- And it does the one thing I always wanted and the official app can't: **an automation that changes the AC only if it's already on.** "At 18:00, set 24°", but if the AC is off, it stays off. More on that [below](#the-feature-i-actually-wanted-keep-same).
 
 The rest of this is the long version.
 
@@ -129,6 +130,25 @@ Some other rules:
 
 If anything fails before step 4, the app says plainly that **nothing was changed**. If something goes wrong after sending, it says the change might have gone through and asks you to refresh before trying again, because I'd much rather have an honest "not sure" than a confident lie.
 
+## The feature I actually wanted: "Keep same"
+
+This is a big part of why the app exists.
+
+In the official app, every automation step that touches the AC has to say **Turn on** or **Turn off**. There's no third option. So "at 18:00, set it to 24°" really means "at 18:00, **turn the AC on** and set it to 24°". If I'm out, or I'd switched it off on purpose, it comes on anyway. My Summer Evening schedule was exactly that.
+
+What I wanted is simple: if the AC is on at 18:00, change it to 24°. If it's off, leave it off.
+
+The obvious way would be a condition: "at 18:00 **and** the AC is on". But Coolhome won't allow that. For my model, the cloud's list of what an automation may check contains exactly one thing, the room temperature (`GET .../automation/ability/published` returns only `room_temp`). Power isn't on it, so a "power is on" condition is rejected. I tried it and the save was refused.
+
+The fix turned out to be simpler. An automation step is just a list of settings the cloud writes to the AC when it fires, and the official app always puts power in that list. So I left power out. I tested it on the real AC: while it was off, I sent it only a temperature, no power. It **stayed off** and stored the new temperature. That's exactly the behaviour I wanted:
+
+- **On at 18:00?** It changes to 24°.
+- **Off at 18:00?** It stays off, and the next time I turn it on it starts at 24°.
+
+In the app, wherever you set an AC (new automations, editing existing ones, scenes, groups), Power has three choices: **Turn on / Turn off / Keep same**. Keep same sends no power at all. There's also a shortcut under **+ › "Change an AC without turning it on"**.
+
+It still runs entirely in the Coolhome cloud, like any other automation, so the phone doesn't need to be on. The cloud accepts saving an automation like this. Its first real 18:00 run is the last thing to see with my own eyes.
+
 ## 0.5: making it actually nice
 
 Version 0.4 worked. It also looked like a debug tool: functional, cramped, and not something you'd enjoy opening every day. So for 0.5 I rebuilt the whole interface in Jetpack Compose and tried to make it something I'd actually like using.
@@ -148,9 +168,9 @@ While building it I found a nasty bug too. Every failed refresh saved a partial 
 
 Being honest about the gaps:
 
-- **Gear control.** My model's schema doesn't include it, so there's no button for it.
+- **Gear control.** My model's schema doesn't include it. Models that do have it get a control under More settings.
 - **Energy and statistics.** The numbers my AC reports don't look like real measurements, so I don't draw charts from them.
-- **Fahrenheit targets** aren't enabled. My unit runs in Celsius and I haven't tested Fahrenheit.
+- **Fahrenheit** now works the way the official panel does it (its own conversion table), but my unit runs in Celsius, so I haven't tested °F on real hardware.
 - **Schedules still run in the Coolhome cloud**, not on the phone. If their cloud goes down, so do the schedules. There's no local automation engine.
 - **Not every control has been tried on the real AC.** Power, temperature and the schedules have. Eco, Sleep, Turbo, Quiet, the display light and the airflow options have so far only been tried on the simulated AC.
 - The old 0.4 screens are still in the code; one of them is used for backups & diagnostics.
