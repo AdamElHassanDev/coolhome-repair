@@ -314,7 +314,11 @@ public final class QuecAutomationClient implements AutoCloseable {
       if (session != 0) throw TokenSource.rejectedWrite(source, auth, session);
       Object code = response.opt("code");
       if (!(code instanceof Number) || ((Number) code).doubleValue() != 200)
-        throw new IOException("Cloud rejected the change; refresh to check current configuration");
+        throw new IOException(
+            "Coolhome refused it (code "
+                + code
+                + (response.optString("msg").isEmpty() ? "" : ": " + response.optString("msg").replaceAll("[\\r\\n]", " ").trim())
+                + "). Refresh to check the current configuration.");
       return response;
     } catch (JSONException e) {
       throw new IOException("Invalid cloud response. Outcome unknown; refresh before retrying.");
