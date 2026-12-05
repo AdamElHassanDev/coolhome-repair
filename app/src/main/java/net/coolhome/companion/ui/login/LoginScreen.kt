@@ -57,9 +57,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.coolhome.companion.QuecAuthClient
-import net.coolhome.companion.SessionHolder
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import net.coolhome.companion.data.AppGraph
-import net.coolhome.companion.ui.account.OFFICIAL_PACKAGE
 import net.coolhome.companion.ui.components.Banner
 import net.coolhome.companion.ui.components.IconBadge
 import net.coolhome.companion.ui.components.PrimaryButton
@@ -72,7 +71,12 @@ fun LoginScreen() {
   val context = LocalContext.current
   val focus = LocalFocusManager.current
   val scope = rememberCoroutineScope()
-  var email by remember { mutableStateOf("") }
+  val request by AppGraph.login.collectAsStateWithLifecycle()
+  val saved by AppGraph.accounts.collectAsStateWithLifecycle()
+  val activeId by AppGraph.activeId.collectAsStateWithLifecycle()
+  var email by remember(request) { mutableStateOf(request.email) }
+  var flow by remember { mutableStateOf<CodeFlow?>(null) }
+  var done by remember { mutableStateOf<String?>(null) }
   var password by remember { mutableStateOf("") }
   var reveal by remember { mutableStateOf(false) }
   var consent by remember { mutableStateOf(false) }
@@ -111,9 +115,8 @@ fun LoginScreen() {
           }
         r.onSuccess { session ->
             try {
-              SessionHolder.set(session.accessToken)
               password = ""
-              AppGraph.onSignedIn()
+              AppGraph.onSignedIn(account, session)
             } catch (e: IllegalStateException) {
               password = ""
               error = e.message
@@ -134,15 +137,57 @@ fun LoginScreen() {
       focusedLabelColor = Coolhome.colors.brand,
     )
 
+  flow?.let { f ->
+    CodeFlowScreen(f, email, onDone = { e, msg -> email = e; done = msg; flow = null }, onCancel = { flow = null })
+    return
+  }
   Column(
     Modifier.fillMaxSize().background(Coolhome.colors.page).statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp)
   ) {
-    Spacer(Modifier.height(56.dp))
+    if (request.adding) {
+      Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Start) {
+        Text(
+          "Cancel",
+          style = Type.captionStrong,
+          color = Coolhome.colors.brand,
+          modifier = Modifier.clip(Radii.pill).clickable(enabled = !busy) { AppGraph.cancelLogin() }.padding(10.dp),
+        )
+      }
+      Spacer(Modifier.height(8.dp))
+    } else Spacer(Modifier.height(56.dp))
     IconBadge(Icons.Rounded.AcUnit, Coolhome.colors.brand, size = 64.dp)
     Spacer(Modifier.height(28.dp))
-    Text("Sign in to Coolhome", style = Type.display, color = Coolhome.colors.ink)
+    Text(if (request.adding) "Add a Coolhome account" else "Sign in to Coolhome", style = Type.display, color = Coolhome.colors.ink)
     Spacer(Modifier.height(8.dp))
-    Text("Use the same account as the Philips Coolhome app.", style = Type.body, color = Coolhome.colors.inkSoft)
+    Text("Sign in with your Coolhome account, or create one below.", style = Type.body, color = Coolhome.colors.inkSoft)
+    done?.let {
+      Spacer(Modifier.height(16.dp))
+      Banner(it, Coolhome.colors.brand)
+    }
+    request.notice?.let {
+      Spacer(Modifier.height(16.dp))
+      Banner(it, Coolhome.colors.warn)
+    }
+    // Other saved accounts that are still signed in: one tap to switch instead of typing a password.
+    val others = saved.filter { it.signedIn && it.id != activeId }
+    if (others.isNotEmpty() && !request.adding) {
+      Spacer(Modifier.height(20.dp))
+      Text("Continue with a saved account", style = Type.captionStrong, color = Coolhome.colors.inkSoft)
+      Spacer(Modifier.height(8.dp))
+      others.forEach { a ->
+        Row(
+          Modifier.fillMaxWidth().padding(vertical = 4.dp).clip(Radii.control).background(Coolhome.colors.surface)
+            .border(1.dp, Coolhome.colors.hairline, Radii.control)
+            .clickable(enabled = !busy) { AppGraph.switchAccount(a.id) }.padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(a.email.ifEmpty { "Coolhome account" }, style = Type.body, color = Coolhome.colors.ink, modifier = Modifier.weight(1f))
+          Text("Switch", style = Type.captionStrong, color = Coolhome.colors.brand)
+        }
+      }
+      Spacer(Modifier.height(12.dp))
+      Text("Or sign in again", style = Type.captionStrong, color = Coolhome.colors.inkSoft)
+    }
     Spacer(Modifier.height(32.dp))
     OutlinedTextField(
       email,
@@ -182,10 +227,7 @@ fun LoginScreen() {
         style = Type.captionStrong,
         color = Coolhome.colors.brand,
         modifier =
-          Modifier.clip(Radii.pill).clickable {
-            val i = context.packageManager.getLaunchIntentForPackage(OFFICIAL_PACKAGE)
-            if (i != null) context.startActivity(i) else error = "Install the Philips Coolhome app to reset your password."
-          }.padding(10.dp),
+          Modifier.clip(Radii.pill).clickable(enabled = !busy) { flow = CodeFlow.Reset }.padding(10.dp),
       )
     }
     Spacer(Modifier.height(8.dp))
@@ -211,10 +253,12 @@ fun LoginScreen() {
       Banner(error!!, Coolhome.colors.danger)
     }
     Spacer(Modifier.height(24.dp))
-    PrimaryButton("Sign in", { submit() }, busy = busy)
+    PrimaryButton(if (request.adding) "Add account" else "Sign in", { submit() }, busy = busy)
+    Spacer(Modifier.height(10.dp))
+    net.coolhome.companion.ui.components.SecondaryButton("Create an account", { flow = CodeFlow.SignUp }, enabled = !busy)
     Spacer(Modifier.height(20.dp))
     Text(
-      "Your password is sent only to Coolhome and is never stored on this phone.",
+      "Your password is sent only to Coolhome and is never stored on this phone. The app keeps each account's session, encrypted, so you can switch between them.",
       style = Type.caption,
       color = Coolhome.colors.inkFaint,
     )

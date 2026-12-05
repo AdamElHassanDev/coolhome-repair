@@ -26,11 +26,13 @@ import org.json.JSONObject;
 /**
  * Independently implemented normal account authentication, from observed public APK protocol. Does
  * not load vendor DEX, impersonate package signatures, or alter TLS/security checks. Call on a
- * worker thread. No credentials/tokens are persisted or logged.
+ * worker thread. Nothing here is persisted or logged; {@link SessionHolder} stores the session.
  */
 public final class QuecAuthClient implements AutoCloseable {
   private static final String HOST = "https://iot-api.elboni.net";
   private static final String LOGIN = "/v2/enduser/enduserapi/emailPwdLogin";
+  /** Official app (V1.2.5) IHttpNetServiceImpl.refreshToken: PUT form {refreshToken}, no auth. */
+  private static final String REFRESH = "/v2/enduser/enduserapi/refreshToken";
   private static final int MAX_RESPONSE = 256 * 1024;
   private final String domain, domainSecret;
   private final ConnectionFactory connections;
@@ -55,7 +57,7 @@ public final class QuecAuthClient implements AutoCloseable {
     this.connections = connections;
   }
 
-  private static Properties load(Context context) throws IOException {
+  static Properties load(Context context) throws IOException {
     Properties p = new Properties();
     try (InputStream in = context.getAssets().open("quec-auth.properties")) {
       p.load(in);
@@ -66,9 +68,15 @@ public final class QuecAuthClient implements AutoCloseable {
   public static final class Session {
     public final String accessToken, refreshToken;
 
-    Session(String accessToken, String refreshToken) {
+    /** Unix seconds as the cloud reports them; 0 when unknown. */
+    public final long accessExpiresAt, refreshExpiresAt;
+
+    public Session(
+        String accessToken, String refreshToken, long accessExpiresAt, long refreshExpiresAt) {
       this.accessToken = accessToken;
-      this.refreshToken = refreshToken;
+      this.refreshToken = refreshToken == null ? "" : refreshToken;
+      this.accessExpiresAt = Math.max(0, accessExpiresAt);
+      this.refreshExpiresAt = Math.max(0, refreshExpiresAt);
     }
 
     @Override
@@ -89,13 +97,13 @@ public final class QuecAuthClient implements AutoCloseable {
       if (code >= 5583 && code <= 5586)
         return "The server rejected the email or password. "
             + (code - 5582)
-            + " attempt(s) remain. Verify your account in the official app before trying again."
+            + " attempt(s) remain. Use Forgot password if you're not sure of it."
             + " (Code "
             + code
             + ")";
       return "Sign-in was rejected (code "
           + code
-          + "). Check your account or use the official app.";
+          + "). Check your email and password, or use Forgot password.";
     }
   }
 
@@ -164,19 +172,11 @@ public final class QuecAuthClient implements AutoCloseable {
           JSONObject root = new JSONObject(new String(response, StandardCharsets.UTF_8));
           int code = root.optInt("code", -1);
           if (code != 200) throw new AuthenticationException(code);
-          JSONObject data = root.getJSONObject("data");
-          String token = data.getJSONObject("accessToken").getString("token");
-          JSONObject refresh = data.optJSONObject("refreshToken");
-          String refreshToken = refresh == null ? "" : refresh.optString("token", "");
-          if (token.isEmpty()
-              || token.length() > 16384
-              || token.indexOf('\r') >= 0
-              || token.indexOf('\n') >= 0)
-            throw new IOException("Sign-in server returned an invalid session");
+          Session session = parseSession(root.getJSONObject("data"), "");
           synchronized (this) {
             if (closed) throw new IOException("Sign-in cancelled");
           }
-          return new Session(token, refreshToken);
+          return session;
         } catch (org.json.JSONException ex) {
           throw new IOException("Sign-in server returned an invalid response");
         } finally {
@@ -196,9 +196,151 @@ public final class QuecAuthClient implements AutoCloseable {
     }
   }
 
+  /** Thrown when the cloud refuses a refresh token (official app: code 5032 → sign in again). */
+  public static final class RefreshRejectedException extends IOException {
+    public final int code;
+
+    RefreshRejectedException(int code) {
+      super("Your Coolhome sign-in has ended. Sign in again. (Code " + code + ")");
+      this.code = code;
+    }
+  }
+
+  /**
+   * Exchanges a refresh token for a new session, exactly as the official app does. The reply has
+   * the login shape; a missing new refresh token keeps the old one. Throws {@link
+   * RefreshRejectedException} only when the cloud says the refresh token itself is no good; any
+   * other failure is a plain IOException and the session should be kept for a later try.
+   */
+  public Session refresh(String refreshToken) throws IOException {
+    if (refreshToken == null
+        || refreshToken.isEmpty()
+        || refreshToken.length() > 16384
+        || refreshToken.indexOf('\r') >= 0
+        || refreshToken.indexOf('\n') >= 0) throw new RefreshRejectedException(-1);
+    synchronized (this) {
+      if (closed) throw new IOException("Refresh cancelled");
+      if (busy) throw new IOException("Sign-in is already running");
+      busy = true;
+    }
+    byte[] body =
+        ("refreshToken=" + URLEncoder.encode(refreshToken, "UTF-8"))
+            .getBytes(StandardCharsets.UTF_8);
+    try {
+      HttpsURLConnection c = connections.open(new URL(HOST + REFRESH));
+      synchronized (this) {
+        if (closed) {
+          c.disconnect();
+          throw new IOException("Refresh cancelled");
+        }
+        active = c;
+      }
+      try {
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(15000);
+        c.setRequestMethod("PUT");
+        c.setDoOutput(true);
+        c.setUseCaches(false);
+        c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+        c.setRequestProperty("Accept", "application/json");
+        c.setFixedLengthStreamingMode(body.length);
+        try (java.io.OutputStream out = c.getOutputStream()) {
+          out.write(body);
+        }
+        int http = c.getResponseCode();
+        if (http < 200 || http >= 300)
+          throw new IOException("Session refresh returned HTTP " + http);
+        if (c.getContentLengthLong() > MAX_RESPONSE)
+          throw new IOException("Session refresh response is too large");
+        byte[] response;
+        try (InputStream in = c.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+          byte[] buffer = new byte[4096];
+          int n;
+          while ((n = in.read(buffer)) != -1) {
+            if (out.size() + n > MAX_RESPONSE)
+              throw new IOException("Session refresh response is too large");
+            out.write(buffer, 0, n);
+          }
+          response = out.toByteArray();
+        }
+        try {
+          JSONObject root = new JSONObject(new String(response, StandardCharsets.UTF_8));
+          int code = root.optInt("code", -1);
+          if (code == TokenSource.EXPIRED || code == TokenSource.INVALID)
+            throw new RefreshRejectedException(code);
+          if (code != 200) throw new IOException("Session refresh was refused (code " + code + ")");
+          return parseSession(root.getJSONObject("data"), refreshToken);
+        } catch (org.json.JSONException ex) {
+          throw new IOException("Session refresh returned an invalid response");
+        } finally {
+          Arrays.fill(response, (byte) 0);
+        }
+      } finally {
+        c.disconnect();
+        synchronized (this) {
+          if (active == c) active = null;
+        }
+      }
+    } finally {
+      Arrays.fill(body, (byte) 0);
+      synchronized (this) {
+        busy = false;
+      }
+    }
+  }
+
+  /** Official LoginSuccess.DataDTO: {accessToken:{token,expirationTime}, refreshToken:{…}}. */
+  static Session parseSession(JSONObject data, String previousRefresh)
+      throws IOException, org.json.JSONException {
+    JSONObject access = data.getJSONObject("accessToken");
+    String token = access.getString("token");
+    if (token.isEmpty()
+        || token.length() > 16384
+        || token.indexOf('\r') >= 0
+        || token.indexOf('\n') >= 0)
+      throw new IOException("Sign-in server returned an invalid session");
+    JSONObject refresh = data.optJSONObject("refreshToken");
+    String refreshToken = refresh == null ? "" : refresh.optString("token", "");
+    if (refreshToken.length() > 16384
+        || refreshToken.indexOf('\r') >= 0
+        || refreshToken.indexOf('\n') >= 0) refreshToken = "";
+    if (refreshToken.isEmpty()) refreshToken = previousRefresh == null ? "" : previousRefresh;
+    return new Session(
+        token,
+        refreshToken,
+        access.optLong("expirationTime", 0),
+        refresh == null ? 0 : refresh.optLong("expirationTime", 0));
+  }
+
   static Map<String, String> buildLoginFields(
       String email, char[] password, String domain, String secret, String random)
       throws IOException {
+    try {
+      String encrypted = encryptPassword(password, random);
+      String signature =
+          hex(
+              MessageDigest.getInstance("SHA-256")
+                  .digest((email + encrypted + random + secret).getBytes(StandardCharsets.UTF_8)),
+              false);
+      Map<String, String> fields = new LinkedHashMap<>();
+      fields.put("pwd", encrypted);
+      fields.put("email", email);
+      fields.put("random", random);
+      fields.put("userDomain", domain);
+      fields.put("signature", signature);
+      return fields;
+    } catch (java.security.GeneralSecurityException ex) {
+      throw new IOException("Account authentication could not be prepared");
+    }
+  }
+
+  /**
+   * The official password encryption (login, register, reset, change): AES-128-CBC/PKCS5 with
+   * key = MD5(random) upper-hex [8,24) and iv = key[8:] + key[:8], Base64 (DEFAULT) encoded.
+   */
+  static String encryptPassword(char[] password, String random) throws IOException {
     byte[] plain = null;
     try {
       String key =
@@ -216,21 +358,9 @@ public final class QuecAuthClient implements AutoCloseable {
       plain = new byte[encoded.remaining()];
       encoded.get(plain);
       if (encoded.hasArray()) Arrays.fill(encoded.array(), (byte) 0);
-      String encrypted = Base64.encodeToString(cipher.doFinal(plain), Base64.DEFAULT);
-      String signature =
-          hex(
-              MessageDigest.getInstance("SHA-256")
-                  .digest((email + encrypted + random + secret).getBytes(StandardCharsets.UTF_8)),
-              false);
-      Map<String, String> fields = new LinkedHashMap<>();
-      fields.put("pwd", encrypted);
-      fields.put("email", email);
-      fields.put("random", random);
-      fields.put("userDomain", domain);
-      fields.put("signature", signature);
-      return fields;
+      return Base64.encodeToString(cipher.doFinal(plain), Base64.DEFAULT);
     } catch (java.security.GeneralSecurityException ex) {
-      throw new IOException("Account authentication could not be prepared");
+      throw new IOException("Password could not be encrypted");
     } finally {
       if (plain != null) Arrays.fill(plain, (byte) 0);
     }
@@ -246,7 +376,7 @@ public final class QuecAuthClient implements AutoCloseable {
     return out.toString();
   }
 
-  private static String nonce() {
+  static String nonce() {
     SecureRandom rng = new SecureRandom();
     StringBuilder s = new StringBuilder(16);
     for (int i = 0; i < 16; i++) {
